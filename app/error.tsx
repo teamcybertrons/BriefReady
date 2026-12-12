@@ -1,0 +1,4 @@
+"use client";
+export default function ErrorScreen({reset}:{reset:()=>void}) {
+  return <main className="shell"><h1>Workspace unavailable</h1><p>BriefReady could not display this workspace.</p><button className="primary" onClick={reset}>Try again</button></main>;
+}

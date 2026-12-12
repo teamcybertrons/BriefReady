@@ -1,0 +1,1 @@
+export function handleAnalysis(req:Request):Promise<Response>;
