@@ -1,0 +1,8 @@
+{
+  "/(brief)/page": "/",
+  "/(brief)/results/page": "/results",
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/api/analyse/route": "/api/analyse",
+  "/icon.svg/route": "/icon.svg"
+}

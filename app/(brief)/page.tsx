@@ -1,1 +1,0 @@
-export default function InputPage() { return null; }

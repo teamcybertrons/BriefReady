@@ -1,0 +1,9 @@
+{
+  "app": {
+    "[project]/app/(brief)/page": [],
+    "[project]/app/(brief)/results/page": []
+  },
+  "appUsingSizeAdjust": false,
+  "pages": {},
+  "pagesUsingSizeAdjust": false
+}

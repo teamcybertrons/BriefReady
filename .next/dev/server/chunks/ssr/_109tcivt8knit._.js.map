@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 3, "column": 0}, "map": {"version":3,"sources":["file:///D:/BriefReady/app/layout.tsx"],"sourcesContent":["import type { Metadata } from \"next\";\nimport \"@fontsource-variable/manrope\";\r\nimport \"./globals.css\";\nexport const metadata: Metadata = {title:\"BriefReady — Team Cybertrons\",description:\"Turn a client request into a traceable project brief.\"};\nexport default function Layout({children}:{children:React.ReactNode}) {\n  return <html lang=\"en\" suppressHydrationWarning><body>{children}</body></html>;\n}"],"names":["metadata","title","description","Layout","children","lang","suppressHydrationWarning"],"mappings":";;;;;;;;;;AAGO,MAAMA,WAAqB;IAACC,OAAM;IAA+BC,aAAY;AAAuD;AAC5H,SAASC,OAAO,EAACC,QAAQ,EAA4B;IAClE,qBAAO,8OAAC;QAAKC,MAAK;QAAKC,wBAAwB;kBAAC,cAAA,8OAAC;sBAAMF;;;;;;;;;;;AACzD"}},
+    {"offset": {"line": 37, "column": 0}, "map": {"version":3,"sources":["file:///D:/BriefReady/node_modules/next/src/server/route-modules/app-page/vendored/rsc/react-jsx-dev-runtime.ts"],"sourcesContent":["module.exports = (\n  require('../../module.compiled') as typeof import('../../module.compiled')\n).vendored['react-rsc']!.ReactJsxDevRuntime\n"],"names":["module","exports","require","vendored","ReactJsxDevRuntime"],"mappings":"AAAAA,OAAOC,OAAO,GACZC,QAAQ,4HACRC,QAAQ,CAAC,YAAY,CAAEC,kBAAkB","ignoreList":[0]}}]
+}

@@ -1,0 +1,3 @@
+module.exports=[78141,a=>{"use strict";var b=a.i(87924),c=a.i(97905);a.s(["default",0,function({reset:a}){return(0,b.jsxs)(c.f,{as:"main",className:"shell",children:[(0,b.jsx)("h1",{children:"Workspace unavailable"}),(0,b.jsx)("p",{children:"BriefReady could not display this workspace."}),(0,b.jsx)("button",{className:"primary",onClick:a,children:"Try again"})]})}])}];
+
+//# sourceMappingURL=app_error_tsx_20-epnwvpd-v1._.js.map

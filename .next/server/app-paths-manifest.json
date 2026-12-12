@@ -1,0 +1,8 @@
+{
+  "/(brief)/page": "app/(brief)/page.js",
+  "/(brief)/results/page": "app/(brief)/results/page.js",
+  "/_global-error/page": "app/_global-error/page.js",
+  "/_not-found/page": "app/_not-found/page.js",
+  "/api/analyse/route": "app/api/analyse/route.js",
+  "/icon.svg/route": "app/icon.svg/route.js"
+}
