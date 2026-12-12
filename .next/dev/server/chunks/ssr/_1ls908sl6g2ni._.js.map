@@ -1,7 +1,0 @@
-{
-  "version": 3,
-  "sources": [],
-  "sections": [
-    {"offset": {"line": 3, "column": 0}, "map": {"version":3,"sources":["file:///D:/BriefReady/app/error.tsx"],"sourcesContent":["\"use client\";\nexport default function ErrorScreen({reset}:{reset:()=>void}) {\n  return <main className=\"shell\"><h1>Workspace unavailable</h1><p>BriefReady could not display this workspace.</p><button className=\"primary\" onClick={reset}>Try again</button></main>;\n}"],"names":["ErrorScreen","reset","className","onClick"],"mappings":";;;;;AAAA;;AACe,SAASA,YAAY,EAACC,KAAK,EAAkB;IAC1D,qBAAO,8OAAC;QAAKC,WAAU;;0BAAQ,8OAAC;0BAAG;;;;;;0BAA0B,8OAAC;0BAAE;;;;;;0BAAgD,8OAAC;gBAAOA,WAAU;gBAAUC,SAASF;0BAAO;;;;;;;;;;;;AAC9J"}},
-    {"offset": {"line": 47, "column": 0}, "map": {"version":3,"sources":["file:///D:/BriefReady/node_modules/next/src/server/route-modules/app-page/vendored/ssr/react-jsx-dev-runtime.ts"],"sourcesContent":["module.exports = (\n  require('../../module.compiled') as typeof import('../../module.compiled')\n).vendored['react-ssr']!.ReactJsxDevRuntime\n"],"names":["module","exports","require","vendored","ReactJsxDevRuntime"],"mappings":"AAAAA,OAAOC,OAAO,GACZC,QAAQ,4HACRC,QAAQ,CAAC,YAAY,CAAEC,kBAAkB","ignoreList":[0]}}]
-}

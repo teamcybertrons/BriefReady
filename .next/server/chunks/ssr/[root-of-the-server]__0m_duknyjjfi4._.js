@@ -1,3 +1,0 @@
-module.exports=[88730,a=>{"use strict";a.s(["default",0,function(){return null},"metadata",0,{title:"Analysis results | BriefReady"}])},48760,a=>{"use strict";let b={src:a.i(71385).default,width:64,height:64};a.s(["default",0,b])},93695,(a,b,c)=>{b.exports=a.x("next/dist/shared/lib/no-fallback-error.external.js",()=>require("next/dist/shared/lib/no-fallback-error.external.js"))},65222,function(a){a.n(a.i(88730))},71385,a=>{a.v("/_next/static/media/icon.0chartr-08nu3.svg"+(globalThis.NEXT_CLIENT_ASSET_SUFFIX||""))}];
-
-//# sourceMappingURL=%5Broot-of-the-server%5D__0m_duknyjjfi4._.js.map

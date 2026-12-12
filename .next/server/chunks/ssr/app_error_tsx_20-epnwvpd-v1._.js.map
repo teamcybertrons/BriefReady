@@ -1,7 +1,0 @@
-{
-  "version": 3,
-  "sources": [],
-  "sections": [
-    {"offset": {"line": 0, "column": 39}, "map": {"version":3,"sources":["../../../../app/error.tsx"],"sourcesContent":["\"use client\";\nimport { BlurFade } from \"../components/ui/blur-fade\";\nexport default function ErrorScreen({reset}:{reset:()=>void}) {\n  return <BlurFade as=\"main\" className=\"shell\"><h1>Workspace unavailable</h1><p>BriefReady could not display this workspace.</p><button className=\"primary\" onClick={reset}>Try again</button></BlurFade>;\n}"],"names":["ErrorScreen","reset","as","className","onClick"],"mappings":"iBACA,EAAA,EAAA,CAAA,CAAA,wBACe,SAASA,AAAY,OAACC,CAAK,CAAkB,EAC1D,MAAO,CAAA,EAAA,EAAA,IAAA,EAAC,EAAA,CAAQ,CAAA,CAACC,GAAG,OAAOC,UAAU,kBAAQ,CAAA,EAAA,EAAA,GAAA,EAAC,KAAA,UAAG,0BAA0B,CAAA,EAAA,EAAA,GAAA,EAAC,IAAA,UAAE,iDAAgD,CAAA,EAAA,EAAA,GAAA,EAAC,SAAA,CAAOA,UAAU,UAAUC,QAASH,WAAO,gBAC5K"}},
-    {"offset": {"line": 0, "column": 369}, "map": {"version":3,"sources":[],"names":[],"mappings":"A"}}]
-}

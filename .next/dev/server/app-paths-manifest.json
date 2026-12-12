@@ -1,5 +1,0 @@
-{
-  "/(brief)/page": "app/(brief)/page.js",
-  "/(brief)/results/page": "app/(brief)/results/page.js",
-  "/api/analyse/route": "app/api/analyse/route.js"
-}
