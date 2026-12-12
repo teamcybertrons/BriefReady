@@ -7,3 +7,5 @@ The implementation imports Next.js and React for routing and rendering, TypeScri
 The layered glass illustration is drawn with CSS transforms, gradients, highlights and an SVG displacement filter. The app icon is an original layered-sheet vector.
 
 The analysis screen adapts the [Metaball Loader by Louis Studios](https://dev.21st.dev/@louisstudios/components/metaball-loader), published through 21st under the MIT License. BriefReady integrates it into a full-screen loading stage and adapts its reduced-motion behavior. The interface uses Manrope through Fontsource; the font is distributed under the SIL Open Font License 1.1. See [third-party notices](../THIRD_PARTY_NOTICES.md).
+
+The interface adapts Magic UI’s [Blur Fade](https://magicui.design/docs/components/blur-fade), [Animated Theme Toggler](https://magicui.design/docs/components/animated-theme-toggler), and [Dia Text Reveal](https://magicui.design/docs/components/dia-text-reveal) under the MIT License. The animations use the existing theme palette and respect reduced-motion preferences.

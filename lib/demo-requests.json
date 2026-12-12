@@ -1,0 +1,98 @@
+[
+  {
+    "name": "Bakery website",
+    "text": "Hi! We need a four-page website for our bakery: Home, Menu, About and Contact. Please add a contact form. We'll send photos and menu copy. We need it live by Friday. Maybe add online ordering later, but no payments for this version."
+  },
+  {
+    "name": "Gym bookings",
+    "text": "Could you build a class booking page for our gym? Members need to see the weekly schedule and book a class. Coaches need a view of their own classes. We're not sure whether to allow cancellations on the same day. No subscriptions in this release."
+  },
+  {
+    "name": "Clothing store",
+    "text": "We're launching a store for 18 T-shirt designs. It needs product pages, size and color choices, a cart and online checkout. We'll supply product photos. We haven't chosen a payment provider or shipping rates. Please leave international shipping for later."
+  },
+  {
+    "name": "Dental clinic",
+    "text": "We need a site for our dental clinic with services, opening hours, directions and an appointment request form. Please collect only the patient's name and phone number. We'll call to confirm. Do not collect medical details or accept payments online."
+  },
+  {
+    "name": "School admissions",
+    "text": "Please build a school admissions page with entry requirements, a downloadable brochure and an enquiry form for parents. Our office will update the dates. Could we offer the brochure in Tamil and English? We haven't decided when applications should open."
+  },
+  {
+    "name": "Food truck",
+    "text": "Can you make a simple mobile site for our food truck? Show today's location, opening hours and the menu. I need to edit the location from my phone each morning. We don't want delivery, ordering or user accounts."
+  },
+  {
+    "name": "Event registration",
+    "text": "We're running a one-day design conference. Build a landing page with the schedule, speaker bios and registration for up to 150 people. Guests should get a confirmation email. Ticket pricing is not final. No livestream or virtual access for this edition."
+  },
+  {
+    "name": "Photography portfolio",
+    "text": "I need a photography portfolio with galleries for weddings, portraits and events. Add a form for date and location enquiries. I want it to feel premium and load quickly. Client proofing galleries can wait. I'll deliver the photos next Monday."
+  },
+  {
+    "name": "Property listings",
+    "text": "Please create a page for our rental listings. Visitors need to filter by area, rent and number of bedrooms, then request a viewing. Agents need an edit screen. We don't yet know whether to import from our spreadsheet. No online deposits."
+  },
+  {
+    "name": "Restaurant reservations",
+    "text": "We need a dinner reservation page for our restaurant. Guests should pick a date, time and party size. Bookings over six people should go to our phone line. Could reminder texts be optional? We haven't set the cancellation policy yet."
+  },
+  {
+    "name": "NGO volunteering",
+    "text": "Build a site for our coastal cleanup group. Visitors should see upcoming cleanups and sign up as volunteers. We need a page for safety guidelines and an email confirmation. Donations are not part of this release. We're still choosing who will publish event updates."
+  },
+  {
+    "name": "Internal IT help desk",
+    "text": "Our staff need a simple IT help desk. They should submit a ticket, attach a screenshot and track its status. Technicians need to assign tickets to themselves. Use our company sign-in. Reporting dashboards are nice to have, but not for the first release."
+  },
+  {
+    "name": "Tutoring portal",
+    "text": "We want a tutoring portal where students can see available subjects and request a trial lesson. Tutors need a page to share their schedules. Don't build live video. We're deciding whether parents should receive a copy of each confirmation email."
+  },
+  {
+    "name": "Library catalogue",
+    "text": "Please build a catalogue for our community library. Readers should search by title, author or genre and see whether a book is available. Librarians need to update availability. We don't need online renewals. We can send the first inventory as CSV."
+  },
+  {
+    "name": "Inventory dashboard",
+    "text": "We need a dashboard for a small warehouse. Staff must record stock in and out by SKU and see low-stock alerts. Landing on a report should show the most recent 30 days. We haven't agreed on the alert threshold. Don't integrate a courier API."
+  },
+  {
+    "name": "Salon appointment form",
+    "text": "We're opening a salon and need a site with service prices, stylist profiles and appointment requests. Separate bookings by stylist. We're not sure if the form should collect a deposit. Please don't include a store for hair products."
+  },
+  {
+    "name": "Museum guide",
+    "text": "We'd like a phone-friendly guide for museum visitors. Each exhibit should have a short description and a map pin. The first version should work in English and Tamil. Audio tours are optional for later. Tell us how our staff would update exhibit text."
+  },
+  {
+    "name": "Café loyalty card",
+    "text": "We need a digital stamp card for our café. Customers should see their stamp total. Staff should be able to add a stamp and redeem a reward once the card is full. We don't know whether the reward starts at eight or ten stamps. No payment features."
+  },
+  {
+    "name": "Apartment maintenance",
+    "text": "Create a maintenance request portal for our apartment residents. Residents should submit an issue, add photos and see status. The building manager should assign a contractor. Don't show residents other units' requests. We haven't agreed on response time targets."
+  },
+  {
+    "name": "Travel enquiry site",
+    "text": "We need a website for our weekend travel packages. Show sample itineraries, dates and starting prices. Visitors should send an enquiry including group size and preferred dates. No instant bookings or payments. We may add reviews if we can confirm permission."
+  },
+  {
+    "name": "Course landing page",
+    "text": "Please build a landing page for our beginner design course. It needs a syllabus, tutor bio, pricing section and a waitlist form. Keep lesson videos off the site. We want it to look modern, but haven't sent a visual reference yet."
+  },
+  {
+    "name": "Meal-prep subscription",
+    "text": "We need a landing page for weekly meal plans and an order-interest form. Visitors need to select vegetarian or non-vegetarian options and indicate serving count. Automatic subscription billing is not in scope. Delivery areas are still being decided."
+  },
+  {
+    "name": "Sports league schedule",
+    "text": "Please build a site for our local football league. Fans should see fixtures, results and a league table. Team captains should submit scores and an organiser should approve them. Don't add player profiles yet. Our postponed match rules aren't final."
+  },
+  {
+    "name": "Hardware installation enquiries",
+    "text": "We're a solar installation business. We need a page with our services, example projects and a callback form. The form should collect a postcode and preferred contact time. Please don't estimate savings on the site. We haven't chosen who should receive the form emails."
+  }
+]

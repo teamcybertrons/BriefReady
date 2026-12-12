@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {analyse,validate,InputError} from "../lib/engine.mjs";
 
 test("confirmed checklist includes only explicit deliverables",()=>{
@@ -152,4 +153,366 @@ test("a real request next to a greeting is still reviewed when its scope is tent
   const r=analyse({request:"Hello, maybe add a feature for uploading receipts."});
   assert.ok(r.questions.some(f=>/uploading receipts/.test(f.text)));
   assert.equal(r.checklist.length,0);
+});
+
+
+test("all 24 demo requests distinguish clear instructions from open decisions",()=>{
+ const demos=JSON.parse(readFileSync(new URL("../lib/demo-requests.json",import.meta.url),"utf8"));
+ const examples=[
+ [
+  [
+   "contact form",
+   "Confirmed"
+  ],
+  [
+   "send photos",
+   "Confirmed",
+   "Constraint"
+  ],
+  [
+   "live by Friday",
+   "Confirmed",
+   "Constraint"
+  ],
+  [
+   "Maybe add",
+   "Unclear"
+  ],
+  [
+   "no payments",
+   "Confirmed",
+   "Exclusion"
+  ]
+ ],
+ [
+  [
+   "view of their own",
+   "Confirmed"
+  ],
+  [
+   "not sure whether",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "It needs product pages",
+   "Confirmed"
+  ],
+  [
+   "supply product photos",
+   "Confirmed",
+   "Constraint"
+  ],
+  [
+   "haven't chosen",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "collect only",
+   "Confirmed"
+  ],
+  [
+   "Do not collect",
+   "Confirmed",
+   "Exclusion"
+  ]
+ ],
+ [
+  [
+   "office will update",
+   "Confirmed",
+   "Constraint"
+  ],
+  [
+   "Could we offer",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "Show today's location",
+   "Confirmed"
+  ],
+  [
+   "don't want delivery",
+   "Confirmed",
+   "Exclusion"
+  ]
+ ],
+ [
+  [
+   "should get a confirmation",
+   "Confirmed"
+  ],
+  [
+   "pricing is not final",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "deliver the photos",
+   "Confirmed",
+   "Constraint"
+  ],
+  [
+   "feel premium",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "need an edit screen",
+   "Confirmed"
+  ],
+  [
+   "whether to import",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "Guests should pick",
+   "Confirmed"
+  ],
+  [
+   "phone line",
+   "Confirmed"
+  ],
+  [
+   "reminder texts",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "should see upcoming",
+   "Confirmed"
+  ],
+  [
+   "still choosing",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "submit a ticket",
+   "Confirmed"
+  ],
+  [
+   "Use our company sign-in",
+   "Confirmed"
+  ]
+ ],
+ [
+  [
+   "Tutors need a page",
+   "Confirmed"
+  ],
+  [
+   "deciding whether",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "search by title",
+   "Confirmed"
+  ],
+  [
+   "don't need online renewals",
+   "Confirmed",
+   "Exclusion"
+  ]
+ ],
+ [
+  [
+   "most recent 30 days",
+   "Confirmed"
+  ],
+  [
+   "agreed on the alert",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "Separate bookings",
+   "Confirmed"
+  ],
+  [
+   "collect a deposit",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "phone-friendly guide",
+   "Confirmed"
+  ],
+  [
+   "work in English and Tamil",
+   "Confirmed"
+  ],
+  [
+   "optional for later",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "see their stamp total",
+   "Confirmed"
+  ],
+  [
+   "eight or ten stamps",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "submit an issue",
+   "Confirmed"
+  ],
+  [
+   "assign a contractor",
+   "Confirmed"
+  ],
+  [
+   "don't show residents",
+   "Confirmed",
+   "Exclusion"
+  ]
+ ],
+ [
+  [
+   "Show sample itineraries",
+   "Confirmed"
+  ],
+  [
+   "may add reviews",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "It needs a syllabus",
+   "Confirmed"
+  ],
+  [
+   "Keep lesson videos",
+   "Confirmed",
+   "Exclusion"
+  ]
+ ],
+ [
+  [
+   "vegetarian or non-vegetarian",
+   "Confirmed"
+  ],
+  [
+   "still being decided",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "organiser should approve",
+   "Confirmed"
+  ],
+  [
+   "aren't final",
+   "Unclear"
+  ]
+ ],
+ [
+  [
+   "postcode and preferred",
+   "Confirmed"
+  ],
+  [
+   "haven't chosen",
+   "Unclear"
+  ]
+ ]
+];
+ assert.equal(demos.length,examples.length);
+ assert.equal(new Set(demos.map(d=>d.text)).size,24);
+ for (const [i,{name,text}] of demos.entries()) {
+  const result=analyse({request:text});
+  assert.ok(result.checklist.length>0,name+" has at least one explicit deliverable");
+  for(const [phrase,status,kind] of examples[i]){
+   const finding=result.findings.find(f=>f.text.toLowerCase().includes(phrase.toLowerCase()));
+   assert.equal(finding?.status,status,name+": "+phrase);
+   if(kind) assert.equal(finding.kind,kind,name+": "+phrase);
+   assert.equal(text.slice(finding.source.start,finding.source.end),finding.text);
+  }
+  assert.ok(result.checklist.every(f=>f.status==="Confirmed"&&f.kind==="Deliverable"));
+ }
+});
+test("an exclusion of one feature does not block unrelated scope sharing a generic word",()=>{
+ const result=analyse({request:"Create an appointment form. Do not collect medical details. Include a delivery tracking page. No international delivery."});
+ assert.deepEqual(result.checklist.map(f=>f.text),["Create an appointment form.","Include a delivery tracking page."]);
+});
+test("alternatives and conditional requirements are not promoted by should",()=>{
+ for(const request of ["Build a website or a mobile app.","Guests should get a text if they opt in.","We don't know whether users should see scores.","Please collect email addresses unless prohibited."]){
+   assert.equal(analyse({request}).checklist.length,0,request);
+ }
+});
+
+
+test("a confirmed photo commitment and a copy question retain separate exact evidence",()=>{
+ const request="Build a website. We’ll send the photos, but can you write the copy?";
+ const r=analyse({request});
+ const owner=r.findings.find(f=>f.text==="We’ll send the photos");
+ const copy=r.findings.find(f=>f.text==="can you write the copy?");
+ assert.equal(owner.status,"Confirmed");
+ assert.equal(owner.kind,"Constraint");
+ assert.equal(copy.status,"Unclear");
+ for(const f of [owner,copy])assert.equal(request.slice(f.source.start,f.source.end),f.text);
+ assert.ok(!r.questions.some(f=>f.id==="gap-content"));
+});
+test("conflicting launch dates stay unconfirmed with both sources and one resolution question",()=>{
+ const request="Build a registration page. Launch date: June 4. Launch date: June 9.";
+ const r=analyse({request});
+ const conflicts=r.findings.filter(f=>f.text.startsWith("Launch date:"));
+ assert.equal(conflicts.length,2);
+ assert.ok(conflicts.every(f=>f.status==="Unclear"));
+ assert.ok(!r.questions.some(f=>f.id==="gap-timing"));
+ const questions=r.questions.filter(f=>f.question.includes("Which launch date"));
+ assert.equal(questions.length,1);
+ assert.equal(request.slice(questions[0].source.start,questions[0].source.end),"Launch date: June 4.");
+ assert.equal(request.slice(questions[0].relatedSources[0].start,questions[0].relatedSources[0].end),"Launch date: June 9.");
+ assert.throws(()=>analyse({request,answers:[{target:questions[0].id,text:"We haven't picked one."}]}),/one confirmed launch date/i);
+ assert.throws(()=>analyse({request,answers:[{target:questions[0].id,text:"June 4 or June 9."}]}),/one confirmed launch date/i);
+ const fixed=analyse({request,answers:[{target:questions[0].id,text:"June 9."}]});
+ const selected=fixed.findings.find(f=>f.text==="Launch date: June 9.");
+ assert.equal(fixed.documents[selected.source.document],"June 9.");
+ assert.ok(fixed.brief.includes("- Launch date: June 9."));
+ assert.equal(selected.status,"Confirmed");
+ assert.equal(selected.kind,"Constraint");
+ assert.equal(selected.relatedSources.length,2);
+ assert.equal(fixed.documents.request,request);
+ assert.ok(!fixed.questions.some(f=>f.id==="gap-timing" || f.question.includes("Which launch date")));
+ assert.ok(!fixed.brief.includes("June 4"));
+});
+test("date normalization avoids conflicts for the same date or for different milestones",()=>{
+ for(const request of ["Launch date: June 4. Launch date: 4 June 2027.","Launch date: 2027-06-04. Delivery deadline: June 1, 2027."]){
+  const r=analyse({request});
+  assert.ok(r.findings.filter(f=>f.source).every(f=>f.status==="Confirmed"));
+ }
+ const r=analyse({request:"Launch date: 2027-06-04. Launch date: 2027-06-09."});
+ assert.equal(r.questions.filter(f=>f.question.includes("Which launch date")).length,1);
+ const weekdays=analyse({request:"Go live on Monday. Go live on Friday."});
+ assert.equal(weekdays.questions.filter(f=>f.question.includes("Which launch date")).length,1);
+});
+test("generated briefs mark each unresolved finding To be confirmed, but not the checklist",()=>{
+ const r=analyse({request:"Build a modern website quickly."});
+ const pending=r.findings.filter(f=>f.status!=="Confirmed");
+ assert.ok(pending.every(f=>r.brief.includes("- To be confirmed: "+f.text)));
+ assert.ok(r.brief.includes("- Build a website\n"));
+ assert.ok(!r.brief.includes("To be confirmed: Build a website"));
 });
