@@ -4,4 +4,6 @@ BriefReady was produced with OpenAI Codex assistance in response to Team Cybertr
 
 The implementation imports Next.js and React for routing and rendering, TypeScript for interface checking, Tailwind CSS with PostCSS and Autoprefixer for styling, Framer Motion for transitions, and Lucide React for interface icons. The test suite uses Node's built-in test runner and assertion library. Third-party packages retain their respective licenses and notices in their distributions.
 
-The layered glass illustration is drawn with CSS transforms, gradients, highlights and an SVG displacement filter. The app icon is an original layered-sheet vector. No purchased template, downloaded image, proprietary Apple UI asset or copied application component was used.
+The layered glass illustration is drawn with CSS transforms, gradients, highlights and an SVG displacement filter. The app icon is an original layered-sheet vector.
+
+The analysis screen adapts the [Metaball Loader by Louis Studios](https://dev.21st.dev/@louisstudios/components/metaball-loader), published through 21st under the MIT License. BriefReady integrates it into a full-screen loading stage and adapts its reduced-motion behavior. The interface uses Manrope through Fontsource; the font is distributed under the SIL Open Font License 1.1. See [third-party notices](../THIRD_PARTY_NOTICES.md).
