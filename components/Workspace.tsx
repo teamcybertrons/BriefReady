@@ -13,7 +13,7 @@ import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../li
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
 import { VERSIONS_STORAGE_KEY, computeVersionFingerprint, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 import type { BriefVersion } from "../lib/versions.mjs";
-import { REVIEW_STORAGE_KEY, approveBrief, findingSignature, getReviewSummary, parseReviewStore, reconcileItemReviews } from "../lib/review.mjs";
+import { REVIEW_STORAGE_KEY, applyItemDecision, approveBrief, findingSignature, getReviewSummary, parseReviewStore, reconcileItemReviews } from "../lib/review.mjs";
 import type { ApprovalRecord, ItemReview } from "../lib/review.mjs";
 
 const states: State[] = ["Confirmed","Unclear","Missing"];
@@ -275,23 +275,21 @@ export default function Workspace() {
     setNotice(`Restored Version ${v.version} to the active workspace.`);
   }
   function setItemDecision(finding: Finding, decision: "pending" | "approved" | "revision_requested", feedback = "") {
-    if (decision === "revision_requested" && !feedback.trim()) {
-      setError("Enter feedback explaining the requested revision.");
+    const outcome = applyItemDecision({
+      itemReviews,
+      finding,
+      decision,
+      feedback,
+      approvalRecord
+    });
+    if (!outcome.ok) {
+      setError(outcome.reason);
       return;
     }
     setError("");
     setReviewStarted(true);
-    const now = new Date().toISOString();
-    setItemReviews(prev => ({
-      ...prev,
-      [finding.id]: {
-        decision,
-        feedback: decision === "revision_requested" ? feedback.trim() : "",
-        findingSignature: findingSignature(finding),
-        needsReapproval: false,
-        updatedAt: now
-      }
-    }));
+    setItemReviews(outcome.itemReviews);
+    setApprovalRecord(outcome.approvalRecord);
     if (decision === "revision_requested") {
       setOpenRevisionId(null);
       setRevisionDrafts(prev => ({ ...prev, [finding.id]: "" }));
@@ -299,7 +297,7 @@ export default function Workspace() {
     } else if (decision === "approved") {
       setNotice("Requirement approved.");
     } else {
-      setNotice("Revision marked resolved. Review and approve when ready.");
+      setNotice("Revision resolved. Item returned to Pending Review and requires fresh approval.");
     }
   }
   function approveAllPending() {
@@ -542,7 +540,7 @@ export default function Workspace() {
             return <article className="finding review-item" key={"rev-"+f.id}>
               <div className="meta">
                 <span className={"badge "+f.status}>{f.status}</span>
-                <span className={"badge review-"+decision}>{decision === "approved" ? "Approved" : decision === "revision_requested" ? "Changes requested" : rev?.needsReapproval ? "Changed · Re-approval required" : "Pending review"}</span>
+                <span className={"badge review-"+decision}>{decision === "approved" ? "Approved" : decision === "revision_requested" ? "Changes requested" : rev?.needsReapproval ? "Pending review · Re-approval required" : "Pending review"}</span>
                 <span>{f.kind}</span>
               </div>
               <h3>{f.text}</h3>

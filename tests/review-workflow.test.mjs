@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { analyse, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import { computeVersionFingerprint, parseVersionStore } from "../lib/versions.mjs";
 import {
+  applyItemDecision,
   approveBrief,
   findingSignature,
   getReviewSummary,
@@ -210,4 +211,106 @@ test("re-approval is required when an approved requirement changes and state per
   assert.equal(afterChangeSummary.reapprovalRequired, true);
   assert.notEqual(afterChangeSummary.status, "Approved");
   assert.equal(afterChangeSummary.status, "In Review");
+});
+
+test("resolving a revision request returns item to pending review, requires fresh approval, and preserves historical approved versions", () => {
+  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 5 pages pass QA.";
+  const base = analyse({ request, answers: [] });
+  const fp = computeVersionFingerprint({ request, answers: [], brief: base.brief });
+
+  // 1. Approve v1
+  let itemReviews = reconcileItemReviews(base.findings, {}).itemReviews;
+  const v1Approval = approveBrief({
+    versions: [],
+    baselineId: null,
+    request,
+    answers: [],
+    result: base,
+    brief: base.brief,
+    checked: [],
+    itemReviews,
+    approvalRecord: null,
+    now: () => "2026-12-18T10:00:00.000Z"
+  });
+  assert.equal(v1Approval.ok, true);
+  assert.equal(v1Approval.versions.length, 1);
+  assert.equal(v1Approval.versions[0].approvalStatus, "Approved");
+
+  // 2. Request revision on an approved item -> status becomes Changes Requested
+  const target = base.findings.find(f => f.kind === "Deliverable");
+  const revReq = applyItemDecision({
+    itemReviews: v1Approval.itemReviews,
+    finding: target,
+    decision: "revision_requested",
+    feedback: "Double check page count.",
+    approvalRecord: v1Approval.approvalRecord,
+    now: () => "2026-12-18T10:05:00.000Z"
+  });
+  assert.equal(revReq.ok, true);
+  assert.equal(revReq.approvalRecord, null);
+
+  // 3. Resolve revision request -> returns item to Pending Review with needsReapproval=true; brief is NOT Approved
+  const resolved = applyItemDecision({
+    itemReviews: revReq.itemReviews,
+    finding: target,
+    decision: "pending",
+    approvalRecord: revReq.approvalRecord,
+    now: () => "2026-12-18T10:06:00.000Z"
+  });
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.resolvedRevision, true);
+  assert.equal(resolved.itemReviews[target.id].decision, "pending");
+  assert.equal(resolved.itemReviews[target.id].needsReapproval, true);
+
+  const pendingSummary = getReviewSummary({
+    result: base,
+    itemReviews: resolved.itemReviews,
+    approvalRecord: resolved.approvalRecord,
+    currentFingerprint: fp,
+    reviewStarted: true
+  });
+  assert.notEqual(pendingSummary.status, "Approved");
+  assert.equal(pendingSummary.status, "In Review");
+  assert.equal(pendingSummary.canApprove, false);
+  assert.equal(pendingSummary.needsReapprovalCount, 1);
+
+  // Overall brief must never display Approved even if an approvalRecord is still present while an item is pending re-approval
+  const guardedSummary = getReviewSummary({
+    result: base,
+    itemReviews: resolved.itemReviews,
+    approvalRecord: v1Approval.approvalRecord,
+    currentFingerprint: fp,
+    reviewStarted: true
+  });
+  assert.notEqual(guardedSummary.status, "Approved");
+  assert.equal(guardedSummary.canApprove, false);
+
+  // 4. Re-approve item and issue fresh brief approval -> preserves v1 and saves v2 as Approved
+  const reapprovedItem = applyItemDecision({
+    itemReviews: resolved.itemReviews,
+    finding: target,
+    decision: "approved",
+    approvalRecord: resolved.approvalRecord,
+    now: () => "2026-12-18T10:07:00.000Z"
+  });
+  const v2Approval = approveBrief({
+    versions: v1Approval.versions,
+    baselineId: v1Approval.baselineId,
+    request,
+    answers: [],
+    result: base,
+    brief: base.brief,
+    checked: [],
+    itemReviews: reapprovedItem.itemReviews,
+    approvalRecord: reapprovedItem.approvalRecord,
+    now: () => "2026-12-18T10:08:00.000Z"
+  });
+  assert.equal(v2Approval.ok, true);
+  assert.equal(v2Approval.versions.length, 2);
+  const historicalV1 = v2Approval.versions.find(v => v.version === 1);
+  const freshV2 = v2Approval.versions.find(v => v.version === 2);
+  assert.equal(historicalV1.approvalStatus, "Approved");
+  assert.equal(historicalV1.approvedAt, "2026-12-18T10:00:00.000Z");
+  assert.equal(freshV2.approvalStatus, "Approved");
+  assert.equal(freshV2.approvedAt, "2026-12-18T10:08:00.000Z");
 });

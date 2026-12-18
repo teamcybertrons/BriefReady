@@ -36,6 +36,7 @@ export function createVersion(input: {
   setAsBaseline?: boolean;
   approvalStatus?: ApprovalStatus;
   approvedAt?: string | null;
+  allowDuplicateFingerprint?: boolean;
   now?: () => string;
 }):
   | { ok: true; version: BriefVersion; versions: BriefVersion[]; baselineId: string }

@@ -55,6 +55,17 @@ export function getReviewSummary(input: {
   reviewStarted?: boolean;
 }): ReviewSummary;
 
+export function applyItemDecision(input: {
+  itemReviews: Record<string, ItemReview>;
+  finding: Finding;
+  decision: ItemDecision;
+  feedback?: string;
+  approvalRecord?: ApprovalRecord | null;
+  now?: () => string;
+}):
+  | { ok: true; itemReviews: Record<string, ItemReview>; approvalRecord: ApprovalRecord | null; resolvedRevision: boolean }
+  | { ok: false; reason: string };
+
 export function approveBrief(input: {
   versions: BriefVersion[];
   baselineId: string | null;
