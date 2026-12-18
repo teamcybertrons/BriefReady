@@ -7,7 +7,7 @@ import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 
 const BAND_HALF = 17;
 const START = -BAND_HALF;
 const END = 100 + BAND_HALF;
-const COLORS = ["#3060f8", "#5c87ff", "#a9d4ff", "#e0efff", "#346dfd"];
+const COLORS = ["#09090b", "#3f3f46", "#a1a1aa", "#e4e4e7", "#18181b"];
 const TEXT = "var(--ink)";
 const sweepEase = (t: number) => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
 

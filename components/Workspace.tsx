@@ -7,6 +7,8 @@ import { usePathname, useRouter } from "next/navigation";
 import MetaballLoader from "./ui/metaball-loader";
 import { BlurFade } from "./ui/blur-fade";
 import { AnimatedThemeToggler } from "./ui/animated-theme-toggler";
+import { OriginButton } from "./ui/origin-button";
+import { StatsBento } from "./ui/stats-bento";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
 import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, RotateCcw, ScanLine, ShieldCheck, Shuffle, XCircle } from "lucide-react";
 import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
@@ -37,6 +39,18 @@ function formatTimestamp(iso: string) {
 const SESSION_KEY = "briefready-analysis-v1";
 type Session = { request: string; answers: Answer[]; result: Analysis | null; brief: string; prior: string; checked: string[] };
 
+
+function PopItem({ index, children, baseDelay = 0.06 }: { index: number; children: React.ReactNode; baseDelay?: number }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.8, delay: baseDelay + Math.min(index, 12) * 0.06 }}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 function sourceLabel(doc: string) {
   if (doc === "request") return "Original request";
@@ -71,6 +85,8 @@ export default function Workspace() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [request,setRequest] = useState("");
   const demoCursor = useRef<number | null>(null);
+  const demoTimer = useRef<number | null>(null);
+  const [demoFading,setDemoFading] = useState(false);
   const [demoAnnouncement,setDemoAnnouncement] = useState("");
   const [answers,setAnswers] = useState<Answer[]>([]);
   const [result,setResult] = useState<Analysis | null>(null);
@@ -171,11 +187,22 @@ export default function Workspace() {
     if (DEMO_REQUESTS[next].text === request) next = (next + 1) % DEMO_REQUESTS.length;
     const demo = DEMO_REQUESTS[next];
     demoCursor.current = next;
-    setRequest(demo.text);
     setError("");
     setNotice("");
-    setDemoAnnouncement(`Demo ${next + 1} of ${DEMO_REQUESTS.length} loaded: ${demo.name}.`);
-    if (sourceRef.current) sourceRef.current.scrollTop = 0;
+    if (demoTimer.current !== null) window.clearTimeout(demoTimer.current);
+    if (reducedMotion || !request) {
+      setRequest(demo.text);
+      setDemoAnnouncement(`Demo ${next + 1} of ${DEMO_REQUESTS.length} loaded: ${demo.name}.`);
+      if (sourceRef.current) sourceRef.current.scrollTop = 0;
+      return;
+    }
+    setDemoFading(true);
+    demoTimer.current = window.setTimeout(()=>{
+      setRequest(demo.text);
+      setDemoAnnouncement(`Demo ${next + 1} of ${DEMO_REQUESTS.length} loaded: ${demo.name}.`);
+      if (sourceRef.current) sourceRef.current.scrollTop = 0;
+      setDemoFading(false);
+    }, 150);
   }
   async function run(next:Answer[], reply = false, overrideRequest?: string, keepTab = false) {
     if (active.current) return;
@@ -379,33 +406,76 @@ export default function Workspace() {
           <AnimatedThemeToggler theme={dark ? "dark" : "light"} onThemeChange={setTheme}/>
         </BlurFade></header>
         <main className="shell" aria-label={showResults ? "Analysis results" : "Brief workspace"}>
-          {showResults ? <BlurFade as="section" key="results-hero" className="hero result-hero" duration={.48}><div className="hero-text"><div className="section-eyebrow">BriefReady / Results</div><h1 ref={headingRef} tabIndex={-1}>Analysis results<span>.</span></h1><p>Review what’s confirmed, resolve open questions, and finish your project brief.</p></div><div className="hero-actions"><Link href="/#request" className="hero-secondary"><ArrowRight className="back-icon"/>Back to request</Link>{result && <button type="button" className="hero-secondary" disabled={busy || stale} onClick={()=>saveVersion(!baselineVersion)}>{baselineVersion ? <Bookmark/> : <BookmarkCheck/>}{baselineVersion ? "Save version" : "Save as baseline"}</button>}{result && <button className="primary" onClick={()=>{setTab("Project brief");document.getElementById("output")?.scrollIntoView({block:"start"});}}><FilePenLine/>Open project brief</button>}</div></BlurFade> : <BlurFade as="section" key="request-hero" className="hero"><div className="hero-text"><div className="section-eyebrow">CodeEncoders / Round 2</div><h1>Brief workspace<span>.</span></h1><p>Turn a client request into a clear, evidence-backed project brief.</p></div>{result && <div className="hero-actions"><Link className="hero-secondary" href="/results"><ClipboardList/>View last analysis</Link></div>}</BlurFade>}
-          {showResults && result && <BlurFade className="dashboard-metrics" aria-label="Analysis overview" delay={.05}>
-            <a className="metric-card metric-featured" href="#output"><div><span>Project readiness</span><span className="metric-arrow"><ArrowRight/></span></div><strong>{result ? result.score+"%" : "–"}</strong><small>{result ? "Confirmed findings" : "Awaiting request"}</small></a>
-            {states.map((state,i)=><a className="metric-card" key={state} href="#output" onClick={()=>{setTab("Requirements");setFilter(state);}}><div><span>{state}</span><span className="metric-arrow"><ArrowRight/></span></div><strong>{counts[i]}</strong><small>{["Explicit requirements","Needs clarification","Decisions not yet made"][i]}</small></a>)}
+          {showResults ? <BlurFade as="section" key="results-hero" className="hero result-hero" duration={.48}><div className="hero-text"><div className="section-eyebrow">BriefReady / Results</div><h1 ref={headingRef} tabIndex={-1}>Analysis results<span>.</span></h1><p>Review what’s confirmed, resolve open questions, and finish your project brief.</p></div><div className="hero-actions"><Link href="/#request" className="hero-secondary"><ArrowRight className="back-icon"/>Back to request</Link>{result && <OriginButton disabled={busy || stale} onClick={()=>saveVersion(!baselineVersion)}>{baselineVersion ? <Bookmark/> : <BookmarkCheck/>}{baselineVersion ? "Save version" : "Save as baseline"}</OriginButton>}{result && <OriginButton onClick={()=>{setTab("Project brief");document.getElementById("output")?.scrollIntoView({block:"start"});}}><FilePenLine/>Open project brief</OriginButton>}</div></BlurFade> : <BlurFade as="section" key="request-hero" className="hero"><div className="hero-text"><div className="section-eyebrow">CodeEncoders / Round 3</div><h1>Brief workspace<span>.</span></h1><p>Turn a client request into a clear, evidence-backed project brief.</p></div>{result && <div className="hero-actions"><Link className="hero-secondary" href="/results"><ClipboardList/>View last analysis</Link></div>}</BlurFade>}
+          {showResults && result && <BlurFade delay={.05}>
+            <StatsBento
+              score={result.score}
+              confirmed={counts[0]}
+              total={result.total}
+              unclear={counts[1]}
+              missing={counts[2]}
+              onSelectFilter={(state)=>{setTab("Requirements");setFilter(state);}}
+            />
           </BlurFade>}
-      {!showResults && <div className="desk"><BlurFade as="section" className="panel request" id="request" delay={.055}><div className="panel-head request-head"><span className="icon-box"><FileText/></span><h2>Client request</h2><button type="button" className="secondary demo-request" aria-controls="client-text" disabled={busy || !hydrated} onClick={loadDemoRequest}><Shuffle aria-hidden="true"/>Demo message</button></div><span className="sr-only" role="status">{demoAnnouncement}</span><label htmlFor="client-text">Paste the client’s original message below.</label><textarea id="client-text" ref={sourceRef} disabled={busy} value={request} maxLength={16000} placeholder="What would your client like to build?" onChange={e=>{setRequest(e.target.value);setError("");setNotice("");}}/><div className="request-actions"><span className="counter">{request.length.toLocaleString("en-US")} / 16,000</span><button className="primary" disabled={busy} onClick={()=>run(stale ? [] : answers)}>{busy ? <LoaderCircle className="spin"/> : <ScanLine/>}{busy ? "Analysing…" : "Analyse request"}<ArrowRight/></button></div><small className="privacy"><LockKeyhole/>Session only · Processed without external AI</small></BlurFade>
-      <BlurFade as="aside" className="panel readiness" id="readiness" delay={.1}><div className="panel-head"><span className="icon-box"><Activity/></span><h2>Project readiness</h2></div><div className="meter"><div className="score">{result ? result.score : "—"}<span>%</span></div><span>{result ? "Confirmed findings" : "Awaiting request"}</span></div><div className="meter-track" aria-hidden="true">{Array.from({length:32},(_,i)=><i key={i} className={result && i < Math.round(result.score*32/100) ? "filled" : ""}/>)}</div><div className="stat-list">{states.map((s,i)=><div key={s}><span><i className={"dot "+s}/>{s}</span><b>{counts[i]}</b></div>)}</div><details className="score-help"><summary>How is readiness calculated?</summary><p>Confirmed findings ÷ all confirmed, unclear and missing findings × 100, rounded to the nearest percent.{result && " Current calculation: "+result.confirmed+" ÷ "+result.total+" × 100."}</p></details></BlurFade></div>}
+      {!showResults && <div className="desk"><BlurFade as="section" className="panel request" id="request" delay={.055}><div className="panel-head request-head"><span className="icon-box"><FileText/></span><h2>Client request</h2><OriginButton className="demo-request h-10 px-4" aria-controls="client-text" disabled={busy || !hydrated} onClick={loadDemoRequest}><Shuffle aria-hidden="true"/>Demo message</OriginButton></div><span className="sr-only" role="status">{demoAnnouncement}</span><label htmlFor="client-text">Paste the client’s original message below.</label><motion.textarea id="client-text" ref={sourceRef} disabled={busy} value={request} maxLength={16000} placeholder="What would your client like to build?" animate={{opacity:demoFading ? 0 : 1,filter:demoFading ? "blur(3px)" : "blur(0px)"}} transition={{duration:reducedMotion ? 0 : .16,ease:"easeInOut"}} onChange={e=>{setRequest(e.target.value);setError("");setNotice("");}}/><div className="request-actions"><span className="counter">{request.length.toLocaleString("en-US")} / 16,000</span><OriginButton loading={busy} disabled={busy} onClick={()=>run(stale ? [] : answers)}>{busy ? <LoaderCircle className="spin"/> : <ScanLine/>}{busy ? "Analysing…" : "Analyse request"}<ArrowRight/></OriginButton></div><small className="privacy"><LockKeyhole/>Session only · Processed without external AI</small></BlurFade>
+      <BlurFade as="aside" className="flex flex-col gap-3" id="readiness" delay={.1}>
+        <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-primary p-7 text-primary-foreground">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-25"
+            style={{
+              backgroundImage: "repeating-linear-gradient(45deg, currentColor 0px, currentColor 1px, transparent 1px, transparent 10px)",
+              WebkitMaskImage: "radial-gradient(ellipse 80% 50% at 100% 0%, #000 70%, transparent 110%)",
+              maskImage: "radial-gradient(ellipse 80% 50% at 100% 0%, #000 70%, transparent 110%)"
+            }}
+          />
+          <div className="relative z-10">
+            <span className="mb-4 inline-block rounded-full bg-primary-foreground/15 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-primary-foreground/80">
+              Project Readiness
+            </span>
+            <div className="text-5xl font-bold tracking-tighter tabular-nums">{result ? `${result.score}%` : "—"}</div>
+          </div>
+          <p className="relative z-10 mt-4 text-xs text-primary-foreground/75">
+            {result ? `${result.confirmed} of ${result.total} findings confirmed.` : "Awaiting client request."}
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {states.map((s,i)=><div key={s} className="rounded-3xl border border-border bg-muted p-4 text-center">
+            <p className="text-xl font-bold tracking-tight text-foreground tabular-nums">{counts[i]}</p>
+            <p className="mt-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">{s}</p>
+          </div>)}
+        </div>
+        <div className="rounded-3xl border border-border bg-card p-5">
+          <details className="score-help !mt-0 !border-t-0 !pt-0"><summary>How is readiness calculated?</summary><p>Confirmed findings ÷ all confirmed, unclear and missing findings × 100, rounded to the nearest percent.{result && " Current calculation: "+result.confirmed+" ÷ "+result.total+" × 100."}</p></details>
+        </div>
+      </BlurFade></div>}
       <p aria-live="polite" className="feedback">{notice}</p>{error && <BlurFade as="p" role="alert" className="warning" duration={.24} offset={3}>{error}</BlurFade>}{stale && <p className="warning">The request has changed. Analyse it again to replace the previous results and clarifications.</p>}
-      {showResults && result && <BlurFade as="details" className="result-source" delay={.08}><summary>View original client request</summary><p>{result.documents.request}</p></BlurFade>}
-      {showResults && <section id="output" className="output"><BlurFade delay={.09}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
-      <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=><button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)} className={tab===name ? "selected" : ""}><Icon/>{name}</button>)}</div>
+      {showResults && result && <BlurFade as="details" className="result-source" delay={.28}><summary>View original client request</summary><p>{result.documents.request}</p></BlurFade>}
+      {showResults && <section id="output" className="output"><BlurFade delay={.32}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
+      <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=>{const activeTab = tab===name; return <button key={name} aria-pressed={activeTab} onClick={()=>setTab(name)} className={activeTab ? "selected" : ""}>{activeTab && <motion.span layoutId="active-workspace-tab" className="tab-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="tab-label"><Icon/>{name}</span></button>;})}</div>
       </BlurFade>
-      <BlurFade key={tab} className="output-body" duration={.3} blur="5px" offset={4} direction="up">
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={tab}
+        className="output-body"
+        initial={reducedMotion ? false : { opacity: 0, y: 8, filter: "blur(4px)" }}
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, filter: "blur(4px)" }}
+        transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+      >
       {tab==="Version history" ? <>
         <div className="tools-row">
           <h3>Saved versions ({versions.length})</h3>
           <div>
-            {result && <button type="button" disabled={busy || stale} onClick={()=>saveVersion(false)}><Bookmark/>Save version</button>}
-            {result && <button type="button" disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save as baseline</button>}
+            {result && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>saveVersion(false)}><Bookmark/>Save version</OriginButton>}
+            {result && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save as baseline</OriginButton>}
           </div>
         </div>
-        {!versions.length ? <div className="empty"><span className="empty-icon"><History/></span><h3>No saved versions yet</h3><p>{result ? "Save the current project brief as a baseline version to track future scope changes." : "Analyse a client request and save it as a baseline version."}</p>{result && <button type="button" className="secondary" disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save current as baseline</button>}</div> :
-        versions.map(v=>{
+        {!versions.length ? <div className="empty"><span className="empty-icon"><History/></span><h3>No saved versions yet</h3><p>{result ? "Save the current project brief as a baseline version to track future scope changes." : "Analyse a client request and save it as a baseline version."}</p>{result && <OriginButton disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save current as baseline</OriginButton>}</div> :
+        versions.map((v, idx)=>{
           const isBaseline = v.id === baselineId;
           const isInspecting = inspectingVersionId === v.id;
           const isConfirmingRestore = pendingRestoreId === v.id;
-          return <article className="finding version-card" key={v.id}>
+          return <PopItem key={v.id} index={idx}><article className="finding version-card">
             <div className="meta">
               <span className={"badge "+(isBaseline ? "Confirmed" : "Unclear")}>v{v.version}{isBaseline ? " · Baseline" : ""}</span>
               <span className={"badge workflow-"+(v.approvalStatus || "Draft").toLowerCase().replace(/\s+/g,"-")}>{v.approvalStatus || "Draft"}</span>
@@ -415,41 +485,41 @@ export default function Workspace() {
             </div>
             <h3>{v.request.trim().split(/\r?\n/)[0].slice(0,110)}{v.request.trim().length > 110 ? "…" : ""}</h3>
             <div className="version-actions">
-              <button type="button" className="secondary" onClick={()=>setInspectingVersionId(isInspecting ? null : v.id)}><Eye/>{isInspecting ? "Hide version" : "View version"}</button>
-              {!isBaseline && <button type="button" className="secondary" onClick={()=>{setBaselineId(v.id);setNotice(`Version ${v.version} set as baseline.`);}}><BookmarkCheck/>Set as baseline</button>}
-              <button type="button" className="secondary" disabled={busy} onClick={()=>{
+              <OriginButton className="h-9 px-3.5 text-xs" onClick={()=>setInspectingVersionId(isInspecting ? null : v.id)}><Eye/>{isInspecting ? "Hide version" : "View version"}</OriginButton>
+              {!isBaseline && <OriginButton className="h-9 px-3.5 text-xs" onClick={()=>{setBaselineId(v.id);setNotice(`Version ${v.version} set as baseline.`);}}><BookmarkCheck/>Set as baseline</OriginButton>}
+              <OriginButton className="h-9 px-3.5 text-xs" disabled={busy} onClick={()=>{
                 if (unsaved) setPendingRestoreId(isConfirmingRestore ? null : v.id);
                 else restoreVersion(v, false);
-              }}><RotateCcw/>Restore to workspace</button>
+              }}><RotateCcw/>Restore to workspace</OriginButton>
             </div>
             {isConfirmingRestore && <div className="warning restore-confirm" role="alert">
               <p><AlertTriangle aria-hidden="true"/> Your active workspace has unsaved changes. Saving first prevents accidental data loss.</p>
               <div className="version-actions">
-                {result && !stale && <button type="button" className="primary" onClick={()=>restoreVersion(v, true)}>Save current &amp; restore</button>}
-                <button type="button" className="secondary" onClick={()=>restoreVersion(v, false)}>Discard changes &amp; restore</button>
-                <button type="button" className="secondary" onClick={()=>setPendingRestoreId(null)}>Cancel</button>
+                {result && !stale && <OriginButton className="h-9 px-3.5 text-xs" onClick={()=>restoreVersion(v, true)}>Save current &amp; restore</OriginButton>}
+                <OriginButton className="h-9 px-3.5 text-xs" onClick={()=>restoreVersion(v, false)}>Discard changes &amp; restore</OriginButton>
+                <OriginButton className="h-9 px-3.5 text-xs" onClick={()=>setPendingRestoreId(null)}>Cancel</OriginButton>
               </div>
             </div>}
             {isInspecting && <div className="version-preview">
               <details open><summary>Saved project brief (v{v.version})</summary><pre>{v.brief}</pre></details>
               <details><summary>Saved client request (v{v.version})</summary><p>{v.request}</p></details>
             </div>}
-          </article>;
+          </article></PopItem>;
         })}
       </> :
       !result ? <div className="empty"><span className="empty-icon"><ClipboardList/></span><h3>{tab === "Requirements" ? "Your requirements will appear here" : tab+" will appear here"}</h3><p>{hydrated ? "Analyse a client request to get started." : "Loading this session’s results…"}</p>{hydrated && <Link className="secondary" href="/#request">Go to client request</Link>}</div> :
-      tab==="Requirements" ? <><div className="filters" aria-label="Filter requirements">{(["All",...states] as const).map(s=><button key={s} aria-pressed={s===filter} onClick={()=>setFilter(s)}>{s}</button>)}</div>{result.findings.filter(f=>filter==="All" || f.status===filter).map(f=><article className="finding" key={f.id}><div className="meta"><span className={"badge "+f.status}>{f.status}</span>{f.kind}</div><h3>{f.text}</h3><p>{f.reason}</p><Evidence item={f} result={result}/></article>)}{!result.findings.some(f=>filter==="All" || f.status===filter) && <p className="empty">No matching findings.</p>}</> :
-      tab==="Project brief" ? <><div className="tools-row"><label htmlFor="brief">Editable project brief</label><div><button onClick={copy}><Copy/>Copy</button><button onClick={download}><ArrowDownToLine/>Export .md</button><button onClick={()=>window.print()}><FileText/>Print / PDF</button></div></div><textarea id="brief" className="brief-editor" disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}/>{prior && <details><summary>Previous edited draft</summary><pre>{prior}</pre></details>}</> :
-      tab==="Checklist" ? <><div className="tools-row"><h3>Confirmed deliverables</h3><span>{checked.length} / {result.checklist.length} complete</span></div>{result.checklist.map(f=><label key={f.id} className="check-row"><input type="checkbox" checked={checked.includes(f.id)} onChange={()=>setChecked(v=>v.includes(f.id) ? v.filter(id=>id!==f.id) : [...v,f.id])}/><span>{f.text}</span></label>)}{!result.checklist.length && <p className="empty">No confirmed deliverables yet.</p>}</> :
+      tab==="Requirements" ? <><div className="filters" aria-label="Filter requirements">{(["All",...states] as const).map(s=><button key={s} aria-pressed={s===filter} onClick={()=>setFilter(s)}>{s}</button>)}</div>{result.findings.filter(f=>filter==="All" || f.status===filter).map((f,idx)=><PopItem key={f.id} index={idx}><article className="finding"><div className="meta"><span className={"badge "+f.status}>{f.status}</span>{f.kind}</div><h3>{f.text}</h3><p>{f.reason}</p><Evidence item={f} result={result}/></article></PopItem>)}{!result.findings.some(f=>filter==="All" || f.status===filter) && <p className="empty">No matching findings.</p>}</> :
+      tab==="Project brief" ? <><div className="tools-row"><label htmlFor="brief">Editable project brief</label><div><OriginButton className="h-9 px-3.5 text-xs" onClick={copy}><Copy/>Copy</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={download}><ArrowDownToLine/>Export .md</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={()=>window.print()}><FileText/>Print / PDF</OriginButton></div></div><textarea id="brief" className="brief-editor" disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}/>{prior && <details><summary>Previous edited draft</summary><pre>{prior}</pre></details>}</> :
+      tab==="Checklist" ? <><div className="tools-row"><h3>Confirmed deliverables</h3><span>{checked.length} / {result.checklist.length} complete</span></div>{result.checklist.map((f,idx)=><PopItem key={f.id} index={idx}><label className="check-row"><input type="checkbox" checked={checked.includes(f.id)} onChange={()=>setChecked(v=>v.includes(f.id) ? v.filter(id=>id!==f.id) : [...v,f.id])}/><span>{f.text}</span></label></PopItem>)}{!result.checklist.length && <p className="empty">No confirmed deliverables yet.</p>}</> :
       tab==="Scope changes" ? <>
-        {!baselineVersion ? <div className="empty"><span className="empty-icon"><GitCompareArrows/></span><h3>No baseline version saved</h3><p>Save the current project brief as a baseline version, then compare updated client requirements against it.</p><button type="button" className="primary" disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save current as baseline</button></div> :
+        {!baselineVersion ? <div className="empty"><span className="empty-icon"><GitCompareArrows/></span><h3>No baseline version saved</h3><p>Save the current project brief as a baseline version, then compare updated client requirements against it.</p><OriginButton disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save current as baseline</OriginButton></div> :
         <>
           <div className="baseline-banner">
             <div>
               <strong>Baseline: v{baselineVersion.version}</strong>
               <span>Saved {formatTimestamp(baselineVersion.savedAt)} · Readiness {baselineVersion.result.score}% → Current {result.score}%</span>
             </div>
-            <button type="button" className="secondary" disabled={busy || stale} onClick={()=>saveVersion(false)}><Bookmark/>Save current as version</button>
+            <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>saveVersion(false)}><Bookmark/>Save current as version</OriginButton>
           </div>
           <form className="finding updated-scope-form" onSubmit={e=>{e.preventDefault();run([],false,updatedDraft,true);}}>
             <label htmlFor="updated-client-text">Compare updated client requirements against Baseline v{baselineVersion.version}</label>
@@ -458,8 +528,8 @@ export default function Workspace() {
             </div>
             <textarea id="updated-client-text" maxLength={16000} disabled={busy} value={updatedDraft} placeholder="Paste a partial client update (e.g. “Also add a blog” or “Remove the contact form”) or a complete revised brief…" onChange={e=>setUpdatedDraft(e.target.value)}/>
             <div className="version-actions">
-              <button type="submit" className="primary" disabled={busy || updatedDraft.trim().length < 3}><GitCompareArrows/>Analyse &amp; compare against baseline</button>
-              <button type="button" className="secondary" disabled={busy} onClick={()=>setUpdatedDraft(request)}>Load current request into editor</button>
+              <OriginButton type="submit" loading={busy} disabled={busy || updatedDraft.trim().length < 3}><GitCompareArrows/>Analyse &amp; compare against baseline</OriginButton>
+              <OriginButton className="h-10 px-4 text-xs" disabled={busy} onClick={()=>setUpdatedDraft(request)}>Load current request into editor</OriginButton>
             </div>
           </form>
           {comparison && <>
@@ -468,7 +538,7 @@ export default function Workspace() {
               <button type="button" aria-pressed={changeFilter==="All"} onClick={()=>setChangeFilter("All")}>All ({comparison.changes.length})</button>
               {changeTypes.map(type=><button type="button" key={type} aria-pressed={changeFilter===type} onClick={()=>setChangeFilter(type)}>{type} ({comparison.counts[type]})</button>)}
             </div>
-            {comparison.changes.filter(c=>changeFilter==="All" || c.changeType===changeFilter).map(c=><article className="finding diff-card" key={c.id}>
+            {comparison.changes.filter(c=>changeFilter==="All" || c.changeType===changeFilter).map((c,idx)=><PopItem key={c.id} index={idx}><article className="finding diff-card">
               <div className="meta">
                 <span className={"badge diff-"+c.changeType}>{c.changeType}</span>
                 {!c.isConfirmedCommitment && c.changeType!=="Unchanged" && <span className="badge Unclear">Tentative · Not confirmed</span>}
@@ -495,7 +565,7 @@ export default function Workspace() {
                   </> : <p className="diff-empty">Not present in updated requirements.</p>}
                 </div>
               </div>
-            </article>)}
+            </article></PopItem>)}
             {!comparison.changes.some(c=>changeFilter==="All" || c.changeType===changeFilter) && <p className="empty">No matching scope changes.</p>}
           </>}
         </>}
@@ -517,9 +587,9 @@ export default function Workspace() {
             <span>{reviewSummary.approvedCount} approved · {reviewSummary.revisionCount} changes requested · {reviewSummary.pendingCount} pending · {reviewSummary.unresolvedClarifications} open clarifications</span>
           </div>
           <div className="version-actions">
-            {reviewSummary.status === "Draft" && <button type="button" className="secondary" disabled={busy || stale} onClick={()=>{setReviewStarted(true);setNotice("Review started. Status is now In Review.");}}>Start review</button>}
-            {reviewSummary.pendingCount > 0 && <button type="button" className="secondary" disabled={busy || stale} onClick={approveAllPending}><CheckCheck/>Approve all pending</button>}
-            <button type="button" className="primary" disabled={busy || stale || !reviewSummary.canApprove || reviewSummary.isCurrentApproved} onClick={handleApproveBrief}><ShieldCheck/>{reviewSummary.isCurrentApproved ? "Approved" : "Approve brief"}</button>
+            {reviewSummary.status === "Draft" && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>{setReviewStarted(true);setNotice("Review started. Status is now In Review.");}}>Start review</OriginButton>}
+            {reviewSummary.pendingCount > 0 && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={approveAllPending}><CheckCheck/>Approve all pending</OriginButton>}
+            <OriginButton disabled={busy || stale || !reviewSummary.canApprove || reviewSummary.isCurrentApproved} onClick={handleApproveBrief}><ShieldCheck/>{reviewSummary.isCurrentApproved ? "Approved" : "Approve brief"}</OriginButton>
           </div>
         </div>
         {reviewSummary.reapprovalRequired && approvalRecord && <p className="warning" role="status"><AlertTriangle aria-hidden="true"/> Requirements or brief content changed after Version {approvalRecord.version} was approved. Review the changes and re-approve.</p>}
@@ -529,15 +599,15 @@ export default function Workspace() {
         </div>}
         {result.questions.length > 0 && <section className="review-section" aria-label="Pending client clarifications">
           <h3>Pending client clarifications ({result.questions.length})</h3>
-          {result.questions.map(f=><form className="finding" key={"review-q-"+f.id} onSubmit={e=>{e.preventDefault();run([...answers,{target:f.id,text:drafts[f.id] || ""}],true,undefined,true);}}><div className="meta"><span className={"badge "+f.status}>{f.priority} priority</span>{f.status}</div><h4>{f.question}</h4><p>{f.relatedSources?.length ? f.reason : f.text}</p><Evidence item={f} result={result}/><label htmlFor={"review-answer-"+f.id}>Client clarification</label><textarea id={"review-answer-"+f.id} required maxLength={1000} disabled={busy || stale} value={drafts[f.id]||""} onChange={e=>setDrafts({...drafts,[f.id]:e.target.value})}/><button className="secondary" disabled={busy || stale || !drafts[f.id]?.trim()}><Check/>Apply clarification</button></form>)}
+          {result.questions.map(f=><form className="finding" key={"review-q-"+f.id} onSubmit={e=>{e.preventDefault();run([...answers,{target:f.id,text:drafts[f.id] || ""}],true,undefined,true);}}><div className="meta"><span className={"badge "+f.status}>{f.priority} priority</span>{f.status}</div><h4>{f.question}</h4><p>{f.relatedSources?.length ? f.reason : f.text}</p><Evidence item={f} result={result}/><label htmlFor={"review-answer-"+f.id}>Client clarification</label><textarea id={"review-answer-"+f.id} required maxLength={1000} disabled={busy || stale} value={drafts[f.id]||""} onChange={e=>setDrafts({...drafts,[f.id]:e.target.value})}/><OriginButton type="submit" className="mt-2 h-10 px-4 text-xs" disabled={busy || stale || !drafts[f.id]?.trim()}><Check/>Apply clarification</OriginButton></form>)}
         </section>}
         <section className="review-section" aria-label="Item-level review">
           <h3>Requirement sign-off ({reviewSummary.reviewableItems.length})</h3>
-          {reviewSummary.reviewableItems.map(f=>{
+          {reviewSummary.reviewableItems.map((f,idx)=>{
             const rev = itemReviews[f.id];
             const decision = rev?.decision ?? "pending";
             const isRevisionOpen = openRevisionId === f.id;
-            return <article className="finding review-item" key={"rev-"+f.id}>
+            return <PopItem key={"rev-"+f.id} index={idx}><article className="finding review-item">
               <div className="meta">
                 <span className={"badge "+f.status}>{f.status}</span>
                 <span className={"badge review-"+decision}>{decision === "approved" ? "Approved" : decision === "revision_requested" ? "Changes requested" : rev?.needsReapproval ? "Pending review · Re-approval required" : "Pending review"}</span>
@@ -551,23 +621,23 @@ export default function Workspace() {
                 {rev.updatedAt && <small>Recorded {formatTimestamp(rev.updatedAt)}</small>}
               </div>}
               <div className="version-actions">
-                <button type="button" className={decision === "approved" ? "primary" : "secondary"} disabled={busy || stale || decision === "approved"} onClick={()=>setItemDecision(f,"approved")}><CheckCircle2/>{decision === "approved" ? "Approved" : "Approve item"}</button>
-                <button type="button" className="secondary" disabled={busy || stale} onClick={()=>{setOpenRevisionId(isRevisionOpen ? null : f.id);if (!isRevisionOpen && rev?.feedback) setRevisionDrafts(prev=>({...prev,[f.id]:rev.feedback}));}}><MessageSquareWarning/>{isRevisionOpen ? "Cancel revision" : "Request revision"}</button>
-                {decision === "revision_requested" && <button type="button" className="secondary" disabled={busy || stale} onClick={()=>setItemDecision(f,"pending")}><Check/>Mark revision resolved</button>}
+                <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale || decision === "approved"} onClick={()=>setItemDecision(f,"approved")}><CheckCircle2/>{decision === "approved" ? "Approved" : "Approve item"}</OriginButton>
+                <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>{setOpenRevisionId(isRevisionOpen ? null : f.id);if (!isRevisionOpen && rev?.feedback) setRevisionDrafts(prev=>({...prev,[f.id]:rev.feedback}));}}><MessageSquareWarning/>{isRevisionOpen ? "Cancel revision" : "Request revision"}</OriginButton>
+                {decision === "revision_requested" && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>setItemDecision(f,"pending")}><Check/>Mark revision resolved</OriginButton>}
               </div>
               {isRevisionOpen && <form className="revision-form" onSubmit={e=>{e.preventDefault();setItemDecision(f,"revision_requested",revisionDrafts[f.id] || "");}}>
                 <label htmlFor={"rev-feedback-"+f.id}>Revision feedback</label>
                 <textarea id={"rev-feedback-"+f.id} required maxLength={1000} disabled={busy} value={revisionDrafts[f.id] || ""} placeholder="Describe what needs to be changed or clarified for this requirement…" onChange={e=>setRevisionDrafts({...revisionDrafts,[f.id]:e.target.value})}/>
-                <button type="submit" className="primary" disabled={busy || !(revisionDrafts[f.id] || "").trim()}>Submit revision request</button>
+                <OriginButton type="submit" className="h-10 px-4 text-xs" disabled={busy || !(revisionDrafts[f.id] || "").trim()}>Submit revision request</OriginButton>
               </form>}
-            </article>;
+            </article></PopItem>;
           })}
         </section>
       </> :
-      <>{result.questions.length>0 && <div className="tools-row"><h3>Client questions</h3><div><button onClick={copyQuestions}><Copy/>Copy questions</button></div></div>}{!result.questions.length && <div className="empty"><CheckCheck/><h3>All questions resolved</h3></div>}{result.questions.map(f=><form className="finding" key={f.id} onSubmit={e=>{e.preventDefault();run([...answers,{target:f.id,text:drafts[f.id] || ""}],true);}}><div className="meta"><span className={"badge "+f.status}>{f.priority} priority</span>{f.status}</div><h3>{f.question}</h3><p>{f.relatedSources?.length ? f.reason : f.text}</p><Evidence item={f} result={result}/><label htmlFor={"answer-"+f.id}>Client clarification</label><textarea id={"answer-"+f.id} required maxLength={1000} disabled={busy || stale} value={drafts[f.id]||""} onChange={e=>setDrafts({...drafts,[f.id]:e.target.value})}/><button className="secondary" disabled={busy || stale || !drafts[f.id]?.trim()}><Check/>Apply clarification</button></form>)}</>}
-      </BlurFade></section>}
-      <BlurFade as="footer" key={showResults ? "results-footer" : "request-footer"} duration={.32} delay={.12}><span className="brand-small"><Layers3/>BriefReady</span><span>Team Cybertrons · CodeEncoders Hackathon · Round 2</span></BlurFade>
+      <>{result.questions.length>0 && <div className="tools-row"><h3>Client questions</h3><div><OriginButton className="h-9 px-3.5 text-xs" onClick={copyQuestions}><Copy/>Copy questions</OriginButton></div></div>}{!result.questions.length && <div className="empty"><CheckCheck/><h3>All questions resolved</h3></div>}{result.questions.map((f,idx)=><PopItem key={f.id} index={idx}><form className="finding" onSubmit={e=>{e.preventDefault();run([...answers,{target:f.id,text:drafts[f.id] || ""}],true);}}><div className="meta"><span className={"badge "+f.status}>{f.priority} priority</span>{f.status}</div><h3>{f.question}</h3><p>{f.relatedSources?.length ? f.reason : f.text}</p><Evidence item={f} result={result}/><label htmlFor={"answer-"+f.id}>Client clarification</label><textarea id={"answer-"+f.id} required maxLength={1000} disabled={busy || stale} value={drafts[f.id]||""} onChange={e=>setDrafts({...drafts,[f.id]:e.target.value})}/><OriginButton type="submit" className="mt-2 h-10 px-4 text-xs" disabled={busy || stale || !drafts[f.id]?.trim()}><Check/>Apply clarification</OriginButton></form></PopItem>)}</>}
+      </motion.div></AnimatePresence></section>}
+      <BlurFade as="footer" key={showResults ? "results-footer" : "request-footer"} duration={.32} delay={.12}><span className="brand-small"><Layers3/>BriefReady</span></BlurFade>
     </main></div></div><article className="print-brief"><pre>{brief}</pre></article>
-    <AnimatePresence initial={false}>{busy && <motion.div key="analysis-stage" className="analysis-stage" role="status" aria-live="polite" initial={{opacity:0}} animate={{opacity:1,transition:{duration:reducedMotion ? 0 : .18}}} exit={{opacity:0,transition:{duration:reducedMotion ? 0 : .42,ease:[.33,0,.2,1]}}}><BlurFade className="analysis-stage-inner" duration={.33} blur="5px" direction="up"><MetaballLoader className="analysis-orbit" size={184} aria-hidden="true"/><div className="section-eyebrow">BriefReady</div><h2>{showResults ? "Updating your brief" : "Analysing your request"}</h2><p>{showResults ? "Applying your clarification to the project brief." : "Separating confirmed requirements, open questions and missing decisions."}</p></BlurFade></motion.div>}</AnimatePresence>
+    <AnimatePresence initial={false}>{busy && <motion.div key="analysis-stage" className="analysis-stage" role="status" aria-live="polite" initial={{opacity:0}} animate={{opacity:1,transition:{duration:reducedMotion ? 0 : .18}}} exit={{opacity:0,transition:{duration:reducedMotion ? 0 : .42,ease:[.33,0,.2,1]}}}><BlurFade className="analysis-stage-inner" duration={.33} blur="5px" direction="up"><MetaballLoader className="analysis-orbit" size={184} aria-hidden="true"/><div className="section-eyebrow">BriefReady</div><h2>{showResults ? "Updating your brief" : "Analysing your request"}</h2></BlurFade></motion.div>}</AnimatePresence>
   </MotionConfig>;
 }
