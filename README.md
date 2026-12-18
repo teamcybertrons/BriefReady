@@ -1,37 +1,49 @@
 # BriefReady
 
-Team Cybertrons · Round 2 · CodeEncoders Hackathon
+Team Cybertrons | CodeEncoders India 2026 | Round 3 - The Final Product
 
-BriefReady turns an English-language client request into an evidence-linked requirements review, editable brief, confirmed-deliverable checklist and prioritised clarification queue. It runs as a Next.js App Router application with a stateless Node.js route.
+BriefReady converts English-language client messages into an evidence-linked, editable project brief for freelancers and small teams. It separates confirmed requirements, ambiguities and missing decisions instead of guessing what the client meant.
 
-## Run locally
+**Live product:** https://brief-ready-henna.vercel.app/
 
-Use Node.js 22 and npm. From the project directory, run:
+## Quick start
+
+Requirements: Node.js 22.x and npm. The repository includes a lockfile; no environment variables, API keys or database setup are required.
 
 ```sh
-npm install
+git clone https://github.com/teamcybertrons/BriefReady.git
+cd BriefReady
+npm ci
 npm test
 npm run typecheck
 npm run build
 npm start
 ```
 
-Open http://localhost:3000. For development, use `npm run dev`. The engine and HTTP tests also run directly on Node.js without installing UI dependencies. Keep the generated package-lock.json with the project and use npm ci in subsequent clean builds.
+Open http://localhost:3000. For development, use `npm run dev`.
 
-## Working with a request
+## Judge walkthrough
 
-1. Paste the original request and select **Analyse request**.
-2. Review the findings. **View source** highlights the exact phrase in context. Missing planning details have no source quotation.
-3. Open **Questions**, paste the client's answer and apply it. The workspace replays the answers in order, updates the score and regenerates the brief. A tentative answer can produce a follow-up question.
-4. Edit **Project brief** and copy it, export Markdown or print to PDF. When an analysis regenerates a manually edited brief, the previous edited draft is available below the editor. The checklist always comes from the analysis.
-5. Download your work before refreshing or closing the tab. Changing the original text starts a new analysis and clarification chain when you select Analyse request.
+1. Paste a request or load one of 24 demo messages; select **Analyse request**.
+2. Review readiness, Confirmed, Unclear and Missing findings. Use the filters and **View source** to inspect evidence.
+3. Open **Questions** and record explicit clarification answers. The review and brief regenerate; ambiguous answers may need another question.
+4. Review the confirmed-only **Checklist** and editable **Project brief**. Copy the brief, download Markdown, or open the browser print dialog to save a PDF.
+5. In **Version history**, save a version as a baseline. In **Scope changes**, choose Auto-detect, Partial client update or Complete revised brief. Compare additions, modifications, removals and unchanged decisions with their evidence.
+6. In **Client review**, approve confirmed items, request revisions and resolve feedback. A resolved revision returns to pending review; final approval is blocked by open clarifications or required re-approval. Approve the brief to save an approved version.
+7. View or restore historical versions. Theme, sound preference and saved review/version state are browser-local; the current workspace uses session storage.
 
-## Privacy and operations
+## Implementation
 
-The browser sends request text and its clarification history to the same-origin Node.js route over a JSON POST. The application keeps this data in memory for the current interaction. Responses set Cache-Control to no-store. The code does not log request bodies, use analytics, call external AI services, or persist client data. The browser stores only the theme preference. Clipboard, downloaded documents and printed files are under the user's control. Use HTTPS for hosted deployments and configure any hosting observability or proxy logs to omit body capture.
+Next.js App Router, React 19, TypeScript, Node.js 22, Tailwind CSS, Framer Motion, Lucide, Manrope and OpenType.js. The browser sends JSON to the same-origin POST /api/analyse API. The deterministic lexical engine preserves source offsets, detects conflict and tentative phrasing, deduplicates equivalent findings and replays clarifications. The scope and approval modules manage baseline comparisons and review transitions. No external AI model runs at runtime.
+
+Readiness is the rounded proportion of confirmed findings among all unique findings (including gaps); it is not a feasibility estimate or a guarantee of success.
+
+## Privacy and limitations
+
+The server processes requests without an application database and returns no-store responses. Workspace state is in sessionStorage; saved versions, review records, theme and sound preferences use localStorage. This is local single-browser review, not remote client collaboration. Data is not synchronized across devices. Avoid sharing confidential requests on a shared browser and review hosting log settings. Rules support English and may miss nuanced, domain-specific or indirect wording; human review is required.
 
 ## Verification
 
-`npm test` runs the engine and HTTP suites. They exercise evidence offsets, ambiguity, exclusions, conflicting scope, clarifications, scoring, invalid bodies and size limits. `npm run typecheck` checks TypeScript components and route contracts. `npm run build` creates an optimised production bundle.
+`npm test` runs analysis, HTTP, scope/versioning and approval/review tests. `npm run typecheck` checks types. `npm run build` creates the production bundle. There is no dedicated lint script in the current package.json.
 
-See [Architecture](docs/ARCHITECTURE.md), [Vercel deployment](docs/DEPLOYMENT.md) and [Credits](docs/CREDITS.md).
+See [Architecture](docs/ARCHITECTURE.md), [Deployment](docs/DEPLOYMENT.md), [Credits](docs/CREDITS.md) and [Third-party notices](THIRD_PARTY_NOTICES.md). AI coding assistance and reused components are disclosed in the credits.

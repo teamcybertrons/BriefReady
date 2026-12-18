@@ -30,3 +30,21 @@ Readiness equals round(100 × confirmed findings / all findings). The numerator 
 Send Content-Type application/json. The body has a request string and an optional ordered answers array of objects with target and text. Each target is an open question ID from the preceding analysis. Success returns findings, source documents, checklist, questions, brief, counts and score. Failures have an error string. Responses use 400 for malformed transport, 403 for a mismatched browser origin, 413 for an oversized body, 415 for an unsupported media type and 422 for an invalid request or answer.
 
 Limits are 192 KiB per encoded body, 16,000 UTF-16 units per request, 1,000 per answer, 80 answers, 200 statements per source and 300 combined active statements. The UI serialises submissions and rejects stale clarification attempts after source edits. Source content is rendered as escaped React text. The application has no external font, image or analytics requests.
+
+## Round 3: scope, versioning and review
+
+| Module | Responsibility |
+| --- | --- |
+| lib/versions.mjs | Save immutable snapshots and choose baselines |
+| lib/review.mjs | Item review states, final approval gates, revision feedback and re-approval after edits |
+| lib/engine.mjs | Contextual reconciliation, scope comparison, partial-update merge, duplicate normalization and conflict resolution |
+| lib/sounds.ts | Local UI sound feedback and preference |
+| components/Workspace.tsx | Review and diff controls, local persistence and loading states |
+
+A partial client update merges with the baseline; omitted requirements are retained unless withdrawn or replaced. A complete revised brief is compared against the baseline as a replacement. The comparison distinguishes added, modified, removed and unchanged findings; tentative changes are not promoted to confirmed commitments.
+
+The approval lifecycle is Draft / In Review -> Changes Requested -> Pending Review -> In Review -> Approved. Final approval is gated on no open clarifications or outstanding review blockers. Resolving a revision does not restore prior approval; the affected item needs fresh approval. Approved snapshots remain history.
+
+The server is stateless. Browser sessionStorage holds the active request, answers, result, draft and checklist. localStorage holds saved versions and baseline, review records, theme and sound preference. There is no cross-browser or external client portal, database or runtime model.
+
+Readiness is calculated after duplicate normalization; repetitions do not boost the confirmed count. Separate contradictory values remain evidence-linked and require resolution.
