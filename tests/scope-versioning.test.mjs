@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyse, compareAnalyses } from "../lib/engine.mjs";
+import { analyse, compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import { createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 
 test("saving a baseline version records timestamp and prevents duplicate versions", () => {
@@ -154,4 +154,72 @@ test("unclear or tentative changes are never treated as confirmed commitments", 
   assert.equal(diff.confirmedChangeCount, 0);
   assert.equal(diff.tentativeChangeCount, 3);
   assert.equal(updated.checklist.some(f => /blog|dark mode|sso|contact form/i.test(f.text)), false);
+});
+
+test("detectUpdateMode distinguishes partial client updates from complete revised briefs", () => {
+  const baseline = analyse({
+    request: "Build a 5-page website. Add a contact form. Launch date is May 1. Budget is $5,000.",
+    answers: []
+  });
+
+  const partialAdd = analyse({ request: "Also add a blog.", answers: [] });
+  const partialRemove = analyse({ request: "Remove the contact form.", answers: [] });
+  const partialDate = analyse({ request: "Update launch date to June 15.", answers: [] });
+  const completeRevised = analyse({
+    request: "Build an 8-page website. Add a booking calendar. Launch date is June 15. Budget is $8,000.",
+    answers: []
+  });
+
+  assert.equal(detectUpdateMode(baseline, partialAdd), "partial");
+  assert.equal(detectUpdateMode(baseline, partialRemove), "partial");
+  assert.equal(detectUpdateMode(baseline, partialDate), "partial");
+  assert.equal(detectUpdateMode(baseline, completeRevised), "complete");
+});
+
+test("mergeIncrementalUpdate preserves existing requirements unless explicitly removed or replaced", () => {
+  const baseline = analyse({
+    request: "Build a 5-page website. Add a contact form. Launch date is May 1. Budget is $5,000.",
+    answers: []
+  });
+
+  // 1. Partial addition preserves all 4 baseline requirements
+  const addBlog = mergeIncrementalUpdate(baseline, analyse({ request: "Also add a blog.", answers: [] }));
+  const addDiff = compareAnalyses(baseline, addBlog);
+  assert.deepEqual(addDiff.counts, { Added: 1, Modified: 0, Removed: 0, Unchanged: 4 });
+  assert.ok(addBlog.checklist.some(f => f.text.includes("5-page website")));
+  assert.ok(addBlog.checklist.some(f => f.text.includes("contact form")));
+  assert.ok(addBlog.checklist.some(f => f.text.includes("blog")));
+  assert.ok(addBlog.findings.some(f => f.text.includes("May 1")));
+  assert.ok(addBlog.findings.some(f => f.text.includes("$5,000")));
+
+  // 2. Partial date update modifies only launch date and preserves everything else
+  const dateUpdate = mergeIncrementalUpdate(baseline, analyse({ request: "Update launch date to June 15.", answers: [] }));
+  const dateDiff = compareAnalyses(baseline, dateUpdate);
+  assert.deepEqual(dateDiff.counts, { Added: 0, Modified: 1, Removed: 0, Unchanged: 3 });
+  const modifiedDate = dateDiff.changes.find(c => c.changeType === "Modified");
+  assert.equal(modifiedDate.previous.text, "Launch date is May 1.");
+  assert.equal(modifiedDate.updated.text, "Update launch date to June 15.");
+  assert.equal(dateUpdate.documents[modifiedDate.updated.source.document], "Update launch date to June 15.");
+
+  // 3. Partial replacement removes replaced item, adds replacement, and preserves unaffected items
+  const replaced = mergeIncrementalUpdate(
+    baseline,
+    analyse({ request: "Replace the contact form with a booking calendar.", answers: [] })
+  );
+  const replaceDiff = compareAnalyses(baseline, replaced);
+  assert.deepEqual(replaceDiff.counts, { Added: 1, Modified: 0, Removed: 1, Unchanged: 3 });
+  assert.equal(replaceDiff.changes.find(c => c.changeType === "Removed").previous.text, "Add a contact form.");
+  assert.equal(replaceDiff.changes.find(c => c.changeType === "Added").updated.text, "Add a booking calendar");
+
+  // 4. Tentative removal does NOT remove baseline requirement or treat as confirmed commitment
+  const tentativeRemoval = mergeIncrementalUpdate(
+    baseline,
+    analyse({ request: "Maybe remove the contact form.", answers: [] })
+  );
+  const tentativeDiff = compareAnalyses(baseline, tentativeRemoval);
+  assert.equal(tentativeDiff.counts.Removed, 0);
+  assert.equal(tentativeDiff.counts.Modified, 1);
+  assert.equal(tentativeDiff.tentativeChangeCount, 1);
+  assert.equal(tentativeDiff.confirmedChangeCount, 0);
+  assert.equal(tentativeRemoval.checklist.some(f => /contact form/i.test(f.text)), false);
 });

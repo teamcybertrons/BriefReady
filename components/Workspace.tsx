@@ -9,8 +9,8 @@ import { BlurFade } from "./ui/blur-fade";
 import { AnimatedThemeToggler } from "./ui/animated-theme-toggler";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
 import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, RotateCcw, ScanLine, Shuffle } from "lucide-react";
-import { compareAnalyses } from "../lib/engine.mjs";
-import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State } from "../lib/engine.mjs";
+import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
+import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
 import { VERSIONS_STORAGE_KEY, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 import type { BriefVersion } from "../lib/versions.mjs";
 
@@ -35,13 +35,21 @@ const SESSION_KEY = "briefready-analysis-v1";
 type Session = { request: string; answers: Answer[]; result: Analysis | null; brief: string; prior: string; checked: string[] };
 
 
+function sourceLabel(doc: string) {
+  if (doc === "request") return "Original request";
+  if (doc === "baseline") return "Baseline request";
+  if (doc === "update") return "Client update";
+  if (doc.startsWith("baseline-")) return "Baseline clarification";
+  return "Client clarification";
+}
+
 function Evidence({item, result}:{item:Finding; result:Analysis}) {
   if (!item.source) return null;
   const sources = [item.source,...(item.relatedSources ?? [])];
   return <details className="evidence"><summary>{sources.length>1 ? "View sources" : "View source"}</summary>{sources.map(({document:doc,start,end})=>{
     const source = result.documents[doc];
     if (source === undefined) return null;
-    return <div key={doc+":"+start+":"+end}><small>{doc === "request" ? "Original request" : "Client clarification"} · characters {start + 1}–{end}</small><p>{start > 80 ? "…" : ""}{source.slice(Math.max(0,start-80),start)}<mark>{source.slice(start,end)}</mark>{source.slice(end,end+80)}{end+80 < source.length ? "…" : ""}</p></div>;
+    return <div key={doc+":"+start+":"+end}><small>{sourceLabel(doc)} · characters {start + 1}–{end}</small><p>{start > 80 ? "…" : ""}{source.slice(Math.max(0,start-80),start)}<mark>{source.slice(start,end)}</mark>{source.slice(end,end+80)}{end+80 < source.length ? "…" : ""}</p></div>;
   })}</details>;
 }
 
@@ -73,6 +81,7 @@ export default function Workspace() {
   const [baselineId,setBaselineId] = useState<string | null>(null);
   const [changeFilter,setChangeFilter] = useState<ChangeType | "All">("All");
   const [updatedDraft,setUpdatedDraft] = useState("");
+  const [updateMode,setUpdateMode] = useState<"auto" | UpdateMode>("auto");
   const [inspectingVersionId,setInspectingVersionId] = useState<string | null>(null);
   const [pendingRestoreId,setPendingRestoreId] = useState<string | null>(null);
   const [busy,setBusy] = useState(false);
@@ -160,14 +169,28 @@ export default function Workspace() {
       const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:targetRequest,answers:next}),signal:controller.signal,cache:"no-store"});
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Analysis failed. Try again.");
-      const data:Analysis = payload;
+      const rawData:Analysis = payload;
+      const resolvedMode = overrideRequest !== undefined && baselineVersion
+        ? (updateMode === "auto" ? detectUpdateMode(baselineVersion.result, rawData) : updateMode)
+        : "complete";
+      const data:Analysis = overrideRequest !== undefined && baselineVersion && resolvedMode === "partial"
+        ? mergeIncrementalUpdate(baselineVersion.result, rawData)
+        : rawData;
       if (result && result.brief !== brief) setPrior(brief);
       if (!reply && (stale || overrideRequest !== undefined) && (!result || result.brief === brief)) setPrior("");
-      if (overrideRequest !== undefined) setRequest(overrideRequest);
+      if (overrideRequest !== undefined) setRequest(data.documents.request);
       setResult(data); setAnswers(next); setBrief(data.brief); setFilter("All");
       setChecked(previous=>reply ? previous.filter(id=>data.checklist.some(f=>f.id===id)) : []);
       if (!reply) {setDrafts({}); if (!keepTab) setTab("Requirements");}
-      setNotice(reply ? "Clarification applied. Your brief has been updated." : overrideRequest !== undefined ? "Updated requirements analysed and compared against baseline." : "");
+      setNotice(
+        reply
+          ? "Clarification applied. Your brief has been updated."
+          : overrideRequest !== undefined
+            ? (resolvedMode === "partial"
+                ? "Partial client update merged with baseline (existing requirements preserved unless removed or replaced)."
+                : "Complete revised brief analysed and compared against baseline.")
+            : ""
+      );
       if (!reply && !showResults) {
         const remaining = reducedMotion ? 0 : 700 - (performance.now() - started);
         if (remaining > 0) await new Promise<void>(resolve=>window.setTimeout(resolve,remaining));
@@ -325,7 +348,10 @@ export default function Workspace() {
           </div>
           <form className="finding updated-scope-form" onSubmit={e=>{e.preventDefault();run([],false,updatedDraft,true);}}>
             <label htmlFor="updated-client-text">Compare updated client requirements against Baseline v{baselineVersion.version}</label>
-            <textarea id="updated-client-text" maxLength={16000} disabled={busy} value={updatedDraft} placeholder="Paste updated client requirements or scope changes here to compare side by side…" onChange={e=>setUpdatedDraft(e.target.value)}/>
+            <div className="filters" role="group" aria-label="Update handling mode">
+              {([["auto","Auto-detect"],["partial","Partial client update"],["complete","Complete revised brief"]] as const).map(([mode,label])=><button type="button" key={mode} aria-pressed={updateMode===mode} onClick={()=>setUpdateMode(mode)}>{label}</button>)}
+            </div>
+            <textarea id="updated-client-text" maxLength={16000} disabled={busy} value={updatedDraft} placeholder="Paste a partial client update (e.g. “Also add a blog” or “Remove the contact form”) or a complete revised brief…" onChange={e=>setUpdatedDraft(e.target.value)}/>
             <div className="version-actions">
               <button type="submit" className="primary" disabled={busy || updatedDraft.trim().length < 3}><GitCompareArrows/>Analyse &amp; compare against baseline</button>
               <button type="button" className="secondary" disabled={busy} onClick={()=>setUpdatedDraft(request)}>Load current request into editor</button>

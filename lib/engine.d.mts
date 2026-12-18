@@ -22,7 +22,10 @@ export type ScopeComparison = {
   baselineScore: number;
   updatedScore: number;
 };
+export type UpdateMode = "partial" | "complete";
 export class InputError extends Error {}
 export function validate(value:unknown):{request:string;answers:Answer[]};
 export function analyse(value:unknown):Analysis;
 export function compareAnalyses(baseline:Analysis, updated:Analysis):ScopeComparison;
+export function detectUpdateMode(baseline:Analysis, updateAnalysis:Analysis):UpdateMode;
+export function mergeIncrementalUpdate(baseline:Analysis, updateAnalysis:Analysis):Analysis;
