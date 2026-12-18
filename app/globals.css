@@ -161,3 +161,27 @@ h3{font-weight:700;letter-spacing:-.025em}
 .request-head .demo-request{margin:0 0 0 auto;min-height:40px;padding:7px 11px;white-space:nowrap;font-weight:650;color:var(--accent)}
 .request-head .demo-request svg{width:15px;height:15px}
 @media(max-width:365px){.request-head h2{font-size:18px}.request-head{column-gap:7px}.request-head .demo-request{padding-inline:8px;font-size:12px}}
+
+/* Round 3: Scope change comparison and version history */
+.baseline-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;margin-bottom:12px;border-radius:14px;border:1px solid var(--dash-line);background:var(--sub)}
+.baseline-banner>div{display:flex;flex-direction:column;gap:2px}
+.baseline-banner span{font-size:12px;color:var(--muted)}
+.baseline-banner .secondary{margin-top:0}
+.updated-scope-form textarea{min-height:96px}
+.version-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.version-actions .primary,.version-actions .secondary{margin-top:0;min-height:38px;padding:7px 13px;font-size:12px}
+.version-preview{margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:10px}
+.version-preview summary{font-size:13px;font-weight:650;color:var(--accent)}
+.version-preview pre,.version-preview p{margin-top:8px;padding:12px;border-radius:10px;background:var(--sub);font-size:13px}
+.restore-confirm{margin-top:12px;border-radius:10px}
+.restore-confirm p{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:600}
+.diff-summary{margin:8px 0 12px;font-size:13px}
+.diff-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.diff-col{padding:12px 14px;border-radius:12px;border:1px solid var(--dash-line);background:var(--white-glass)}
+.diff-col>small{display:block;margin-bottom:8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.diff-empty{color:var(--muted);font-style:italic;font-size:13px}
+.badge.diff-Added{background:#d5ecda;color:#27523b}
+.badge.diff-Modified{background:#d7e7ff;color:#12387a}
+.badge.diff-Removed{background:#f7dce2;color:#742537}
+.badge.diff-Unchanged{background:var(--sub);color:var(--muted)}
+@media(max-width:760px){.diff-columns{grid-template-columns:1fr}}

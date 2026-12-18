@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test tests/analysis.test.mjs tests/http.test.mjs",
+    "test": "node --test tests/analysis.test.mjs tests/http.test.mjs tests/scope-versioning.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
