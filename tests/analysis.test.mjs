@@ -774,3 +774,47 @@ test("incompatible quantities for the same stated scope need one evidence-linked
   assert.equal(analyse({request:"Build a five-page website. Build a 5-page website."}).checklist.length, 2);
   assert.equal(analyse({request:"Build a five-page public website. Build a ten-page staff website."}).checklist.length, 2);
 });
+
+test("natural confirmations are recognized as confirmed requirements while ambiguous statements stay unclear", () => {
+  const res = analyse({ request: "Yes, build the gym class booking page." });
+  const booking = res.findings.find(f => /gym class booking page/i.test(f.text));
+  assert.ok(booking);
+  assert.equal(booking.status, "Confirmed");
+  assert.equal(booking.kind, "Deliverable");
+  assert.deepEqual(confirmedScope(res), ["Yes, build the gym class booking page."]);
+
+  // Works as a clarification reply too
+  const initial = analyse({ request: "Maybe build the gym class booking page." });
+  const replyTarget = initial.questions.find(q => /gym class booking page/i.test(q.text));
+  const clarified = analyse({
+    request: "Maybe build the gym class booking page.",
+    answers: [{ target: replyTarget.id, text: "Yes, build the gym class booking page." }]
+  });
+  assert.deepEqual(confirmedScope(clarified), ["Yes, build the gym class booking page."]);
+
+  // Tentative and bare confirmations remain Unclear
+  const tentativeReply = analyse({ request: "Yes, maybe build the gym class booking page." });
+  assert.equal(tentativeReply.findings.find(f => /gym class booking page/i.test(f.text)).status, "Unclear");
+  const bareReply = analyse({ request: "Yes." });
+  assert.equal(bareReply.findings.find(f => f.source).status, "Unclear");
+});
+
+test("duplicate requirements are deduplicated before readiness scoring without merging conflicts", () => {
+  const single = analyse({ request: "Build a 5-page website. Maybe add a blog." });
+  const repeatedRequest = Array(110).fill("Build a 5-page website.").join(" ") + " Maybe add a blog.";
+  const repeated = analyse({ request: repeatedRequest });
+
+  assert.equal(repeated.checklist.length, 1);
+  assert.equal(repeated.confirmed, single.confirmed);
+  assert.equal(repeated.total, single.total);
+  assert.equal(repeated.score, single.score);
+
+  const item = repeated.checklist[0];
+  assert.equal(repeatedRequest.slice(item.source.start, item.source.end), "Build a 5-page website.");
+  assert.equal(item.source.start, 0);
+  assert.ok(item.relatedSources.length === 109);
+
+  // Conflicting requirements are not merged
+  const conflict = analyse({ request: "Build a 5-page website. Build a 10-page website." });
+  assert.equal(conflict.findings.filter(f => f.source && f.status === "Unclear").length, 2);
+});
