@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, CheckCircle2, Play, RotateCcw, X } from "lucide-react";
 import { analyse, compareAnalyses, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import { createVersion } from "../lib/versions.mjs";
@@ -23,78 +23,98 @@ const STEPS = [
 export function InteractiveDemoModal({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0);
 
-  // All results are computed dynamically by the real deterministic engine (no hardcoded output).
-  const initialAnalysis = analyse({ request: DEMO_REQUEST, answers: [] });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
-  const budgetQ = initialAnalysis.questions.find(q => /budget/i.test(q.question || ""));
-  const dateQ = initialAnalysis.questions.find(q => /deadline|launch/i.test(q.question || ""));
-  const demoAnswers = [
-    ...(budgetQ ? [{ target: budgetQ.id, text: "Budget is INR 40,000." }] : []),
-    ...(dateQ ? [{ target: dateQ.id, text: "Yes, Monday." }] : []),
-  ];
-  const clarified = analyse({ request: DEMO_REQUEST, answers: demoAnswers });
+  // Memoize live engine computations once per modal session (no hardcoded output).
+  const {
+    initialAnalysis,
+    clarified,
+    baselineVer,
+    diff,
+    targetItem,
+    revSummary,
+    approvedOutcome,
+  } = useMemo(() => {
+    const initialAnalysis = analyse({ request: DEMO_REQUEST, answers: [] });
 
-  const baselineResult = createVersion({
-    versions: [],
-    baselineId: null,
-    request: DEMO_REQUEST,
-    answers: demoAnswers,
-    result: clarified,
-    brief: clarified.brief,
-    checked: [],
-    setAsBaseline: true,
-    now: () => "2026-12-19T02:00:00.000Z",
-  });
-  const baselineVer = baselineResult.ok ? baselineResult.version : null;
+    const budgetQ = initialAnalysis.questions.find(q => /budget/i.test(q.question || ""));
+    const dateQ = initialAnalysis.questions.find(q => /deadline|launch/i.test(q.question || ""));
+    const demoAnswers = [
+      ...(budgetQ ? [{ target: budgetQ.id, text: "Budget is INR 40,000." }] : []),
+      ...(dateQ ? [{ target: dateQ.id, text: "Yes, Monday." }] : []),
+    ];
+    const clarified = analyse({ request: DEMO_REQUEST, answers: demoAnswers });
 
-  const partialUpdate = analyse({ request: "Remove Stripe payments.", answers: [] });
-  const merged = mergeIncrementalUpdate(clarified, partialUpdate);
-  const diff = compareAnalyses(clarified, merged);
+    const baselineResult = createVersion({
+      versions: [],
+      baselineId: null,
+      request: DEMO_REQUEST,
+      answers: demoAnswers,
+      result: clarified,
+      brief: clarified.brief,
+      checked: [],
+      setAsBaseline: true,
+      now: () => "2026-12-19T02:00:00.000Z",
+    });
+    const baselineVer = baselineResult.ok ? baselineResult.version : null;
 
-  const reviewInit = reconcileItemReviews(merged.findings, {}).itemReviews;
-  const targetItem = merged.findings.find(f => /product catalog/i.test(f.text)) || merged.findings[0];
-  const revReq = applyItemDecision({
-    itemReviews: reviewInit,
-    finding: targetItem,
-    decision: "revision_requested",
-    feedback: "Specify product filter categories before sign-off.",
-    approvalRecord: null,
-    now: () => "2026-12-19T02:02:00.000Z",
-  });
-  const revSummary = revReq.ok
-    ? getReviewSummary({
-        result: merged,
-        itemReviews: revReq.itemReviews,
-        approvalRecord: null,
-        currentFingerprint: "demo-merged",
-        reviewStarted: true,
-      })
-    : null;
+    const partialUpdate = analyse({ request: "Remove Stripe payments.", answers: [] });
+    const merged = mergeIncrementalUpdate(clarified, partialUpdate);
+    const diff = compareAnalyses(clarified, merged);
 
-  const correctedUpdate = analyse({
-    request: "Include searchable product catalog with category filters.",
-    answers: [],
-  });
-  const correctedMerged = mergeIncrementalUpdate(merged, correctedUpdate);
-  const correctedReviews = reconcileItemReviews(
-    correctedMerged.findings,
-    revReq.ok ? revReq.itemReviews : {}
-  ).itemReviews;
-  const approvedAllReviews = Object.fromEntries(
-    Object.entries(correctedReviews).map(([k, v]) => [k, { ...v, decision: "approved" as const, needsReapproval: false }])
-  );
-  const approvedOutcome = approveBrief({
-    versions: baselineResult.ok ? baselineResult.versions : [],
-    baselineId: baselineResult.ok ? baselineResult.baselineId : null,
-    request: correctedMerged.documents.request,
-    answers: [],
-    result: correctedMerged,
-    brief: correctedMerged.brief,
-    checked: [],
-    itemReviews: approvedAllReviews,
-    approvalRecord: null,
-    now: () => "2026-12-19T02:05:00.000Z",
-  });
+    const reviewInit = reconcileItemReviews(merged.findings, {}).itemReviews;
+    const targetItem = merged.findings.find(f => /product catalog/i.test(f.text)) || merged.findings[0];
+    const revReq = applyItemDecision({
+      itemReviews: reviewInit,
+      finding: targetItem,
+      decision: "revision_requested",
+      feedback: "Specify product filter categories before sign-off.",
+      approvalRecord: null,
+      now: () => "2026-12-19T02:02:00.000Z",
+    });
+    const revSummary = revReq.ok
+      ? getReviewSummary({
+          result: merged,
+          itemReviews: revReq.itemReviews,
+          approvalRecord: null,
+          currentFingerprint: "demo-merged",
+          reviewStarted: true,
+        })
+      : null;
+
+    const correctedUpdate = analyse({
+      request: "Include searchable product catalog with category filters.",
+      answers: [],
+    });
+    const correctedMerged = mergeIncrementalUpdate(merged, correctedUpdate);
+    const correctedReviews = reconcileItemReviews(
+      correctedMerged.findings,
+      revReq.ok ? revReq.itemReviews : {}
+    ).itemReviews;
+    const approvedAllReviews = Object.fromEntries(
+      Object.entries(correctedReviews).map(([k, v]) => [k, { ...v, decision: "approved" as const, needsReapproval: false }])
+    );
+    const approvedOutcome = approveBrief({
+      versions: baselineResult.ok ? baselineResult.versions : [],
+      baselineId: baselineResult.ok ? baselineResult.baselineId : null,
+      request: correctedMerged.documents.request,
+      answers: [],
+      result: correctedMerged,
+      brief: correctedMerged.brief,
+      checked: [],
+      itemReviews: approvedAllReviews,
+      approvalRecord: null,
+      now: () => "2026-12-19T02:05:00.000Z",
+    });
+
+    return { initialAnalysis, clarified, baselineVer, diff, targetItem, revSummary, approvedOutcome };
+  }, []);
 
   return (
     <div
@@ -128,6 +148,7 @@ export function InteractiveDemoModal({ onClose }: { onClose: () => void }) {
             <button
               key={label}
               type="button"
+              aria-current={idx === step ? "step" : undefined}
               onClick={() => setStep(idx)}
               className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                 idx === step
