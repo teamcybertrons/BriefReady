@@ -177,3 +177,105 @@ test("P1: revision correction, re-approval, historical version preservation, and
   assert.equal(dupVer.ok, false);
   assert.equal(parseVersionStore(JSON.stringify({ versions: v2.versions, baselineId: v2.baselineId })).versions.length, 2);
 });
+
+test("Audit-2: natural-language budget confirmation 'The final total budget is INR 40,000.' is accepted", () => {
+  const request = "Budget is INR 20,000. Budget is INR 40,000.";
+  const initial = analyse({ request });
+  const q = initial.questions.find(item => /budget/i.test(item.question || ""));
+  assert.ok(q);
+
+  const resolved = analyse({
+    request,
+    answers: [{ target: q.id, text: "The final total budget is INR 40,000." }]
+  });
+  const confirmed = resolved.findings.filter(f => f.status === "Confirmed" && /\bbudget\b/i.test(f.text));
+  assert.equal(confirmed.length, 1);
+  assert.equal(confirmed[0].text, "The final total budget is INR 40,000.");
+  assert.equal(confirmed[0].relatedSources.length, 2);
+});
+
+test("Audit-3: natural-language deadline 'The final delivery deadline is Monday, 21 December 2026.' is normalized as a single date", () => {
+  const request = "Build a website. Delivery deadline: Friday. Also Monday works too.";
+  const initial = analyse({ request });
+  const q = initial.questions.find(item => /deadline/i.test(item.question || ""));
+  assert.ok(q);
+
+  const resolved = analyse({
+    request,
+    answers: [{ target: q.id, text: "The final delivery deadline is Monday, 21 December 2026." }]
+  });
+  const confirmedDates = resolved.findings.filter(f => f.status === "Confirmed" && /deadline|Monday|December/i.test(f.text));
+  assert.equal(confirmedDates.length, 1);
+  assert.equal(confirmedDates[0].text, "The final delivery deadline is Monday, 21 December 2026.");
+  assert.equal(confirmedDates[0].relatedSources.length, 2);
+
+  // Contradictory weekday + date (21 Dec 2026 is Monday, not Tuesday) must be rejected
+  assert.throws(() =>
+    analyse({
+      request,
+      answers: [{ target: q.id, text: "The final delivery deadline is Tuesday, 21 December 2026." }]
+    })
+  );
+});
+
+test("Audit-4: removing a feature flags dependent acceptance criteria or constraints for human clarification", () => {
+  const orig = analyse({
+    request: "Include product catalog, shopping cart, Stripe payments and an admin dashboard. Acceptance criteria: Stripe payments pass sandbox tests."
+  });
+  const upd = analyse({ request: "Remove Stripe payments." });
+  const merged = mergeIncrementalUpdate(orig, upd);
+
+  assert.equal(merged.checklist.some(f => /stripe payments/i.test(f.text)), false);
+  assert.ok(merged.checklist.some(f => /product catalog/i.test(f.text)));
+  const dependent = merged.findings.find(f => /acceptance criteria/i.test(f.text));
+  assert.ok(dependent, "Expected dependent acceptance criteria finding to remain visible");
+  assert.equal(dependent.status, "Unclear");
+  assert.ok(dependent.question, "Expected clarification question on dependent acceptance criteria");
+  assert.ok(dependent.relatedSources?.length >= 1, "Expected cancellation source linked");
+
+  const revState = reconcileItemReviews(merged.findings, {}).itemReviews;
+  const summary = getReviewSummary({
+    result: merged,
+    itemReviews: revState,
+    approvalRecord: null,
+    currentFingerprint: computeVersionFingerprint({ request: merged.documents.request, answers: [], brief: merged.brief })
+  });
+  assert.equal(summary.canApprove, false, "Final approval must remain blocked while dependent constraint is Unclear");
+});
+
+test("Audit-5: overall Approve brief cannot bypass pending re-approval", () => {
+  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 5 pages pass QA.";
+  const base = analyse({ request });
+  const reviews = reconcileItemReviews(base.findings, {}).itemReviews;
+  const target = base.findings.find(f => f.kind === "Deliverable");
+  reviews[target.id] = {
+    ...reviews[target.id],
+    decision: "pending",
+    needsReapproval: true,
+    updatedAt: "2026-12-19T02:00:00.000Z"
+  };
+
+  const summary = getReviewSummary({
+    result: base,
+    itemReviews: reviews,
+    approvalRecord: null,
+    currentFingerprint: computeVersionFingerprint({ request, answers: [], brief: base.brief }),
+    reviewStarted: true
+  });
+  assert.equal(summary.canApprove, false);
+  assert.equal(summary.needsReapprovalCount, 1);
+  assert.notEqual(summary.status, "Approved");
+
+  const attempt = approveBrief({
+    versions: [],
+    baselineId: null,
+    request,
+    answers: [],
+    result: base,
+    brief: base.brief,
+    checked: [],
+    itemReviews: reviews,
+    approvalRecord: null
+  });
+  assert.equal(attempt.ok, false);
+});

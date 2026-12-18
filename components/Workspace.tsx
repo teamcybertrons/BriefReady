@@ -178,14 +178,15 @@ export default function Workspace() {
   useEffect(()=>{
     if (!showResults || !hydrated) return;
     setBusy(false);
+    setFullBusy(false);
     headingRef.current?.focus({preventScroll:true});
   },[showResults,hydrated]);
   useEffect(()=>{
-    if (!busy) return;
+    if (!fullBusy) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return ()=>{document.body.style.overflow=previous;};
-  },[busy]);
+  },[fullBusy]);
 
   function setTheme(theme: "light" | "dark") {
     setDark(theme === "dark"); document.documentElement.dataset.theme = theme;
@@ -267,6 +268,8 @@ export default function Workspace() {
         if (remaining > 0) await new Promise<void>(resolve=>window.setTimeout(resolve,remaining));
         navigating = true;
         router.push("/results");
+        // Safety clear in case the App Router transition stalls or is interrupted.
+        window.setTimeout(()=>{setBusy(false);setFullBusy(false);}, 1500);
       }
     } catch (e) {playSound("error", soundEnabled);setError(e instanceof Error && e.name === "AbortError" ? "The request timed out. Try again." : e instanceof Error ? e.message : "Could not connect. Try again.");}
     finally {clearTimeout(timer);active.current=false;if (!navigating) {setBusy(false);setFullBusy(false);}}
@@ -408,7 +411,7 @@ export default function Workspace() {
     setItemReviews(prev => {
       const next = { ...prev };
       for (const f of reviewSummary.reviewableItems) {
-        if (!next[f.id] || next[f.id].decision === "pending") {
+        if (!next[f.id] || (next[f.id].decision === "pending" && !next[f.id].needsReapproval)) {
           next[f.id] = {
             decision: "approved",
             feedback: "",
