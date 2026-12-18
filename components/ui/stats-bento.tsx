@@ -51,8 +51,9 @@ export const StatsBento = ({
         <motion.a
           {...pop(0)}
           href="#output"
-          className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-primary p-8 text-primary-foreground transition-transform duration-200 hover:-translate-y-0.5 md:col-span-3 md:row-span-2 md:p-10"
+          className="readiness-card-primary relative flex flex-col justify-between overflow-hidden rounded-3xl bg-primary p-8 text-primary-foreground transition-transform duration-200 hover:-translate-y-0.5 md:col-span-3 md:row-span-2 md:p-10"
         >
+          <div className="readiness-arc" aria-hidden="true" />
           <div
             className="pointer-events-none absolute inset-0 opacity-25"
             style={{
@@ -77,6 +78,9 @@ export const StatsBento = ({
               ? `${confirmed ?? 0} of ${total ?? 0} findings confirmed with explicit source evidence.`
               : "Dominating the cloud-native infrastructure market for venture-backed startups."}
           </p>
+          <div className="readiness-mini-bar relative z-10" aria-hidden="true">
+            <i style={{ width: `${hasData ? score : 64}%` }} />
+          </div>
         </motion.a>
 
         {/* Secondary Stat A */}

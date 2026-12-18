@@ -186,6 +186,7 @@ const OriginButton = React.forwardRef<HTMLButtonElement, OriginButtonProps>(
         {...props}
         aria-busy={loading || undefined}
         data-origin-button="true"
+        data-hovered={showFill ? "true" : "false"}
         className={cn(
           componentThemeClassName,
           "relative isolate inline-flex h-11 cursor-pointer touch-manipulation select-none items-center justify-center overflow-hidden rounded-full px-5 font-semibold text-[13px] tracking-[-0.015em]",
@@ -195,7 +196,6 @@ const OriginButton = React.forwardRef<HTMLButtonElement, OriginButtonProps>(
           "disabled:pointer-events-none disabled:opacity-50",
           className
         )}
-        style={{ color: showFill ? "var(--on)" : "var(--ink)" }}
         data-pressed={isPressed ? "true" : "false"}
         disabled={isDisabled}
         onBlur={(event) => {
@@ -291,10 +291,7 @@ const OriginButton = React.forwardRef<HTMLButtonElement, OriginButtonProps>(
           }}
           transition={fillTransition}
         />
-        <span
-          className="relative z-10 inline-flex items-center justify-center gap-2"
-          style={{ color: showFill ? "var(--on)" : "var(--ink)" }}
-        >
+        <span className="relative z-10 inline-flex items-center justify-center gap-2">
           {children}
         </span>
       </motion.button>

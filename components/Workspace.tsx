@@ -10,7 +10,8 @@ import { AnimatedThemeToggler } from "./ui/animated-theme-toggler";
 import { OriginButton } from "./ui/origin-button";
 import { StatsBento } from "./ui/stats-bento";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
-import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, RotateCcw, ScanLine, ShieldCheck, Shuffle, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
+import { SOUND_STORAGE_KEY, playSound } from "../lib/sounds";
 import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
 import { VERSIONS_STORAGE_KEY, computeVersionFingerprint, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
@@ -114,6 +115,7 @@ export default function Workspace() {
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [dark,setDark] = useState(false);
+  const [soundEnabled,setSoundEnabled] = useState(true);
   const active = useRef(false);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const stale = !!result && request !== result.documents.request;
@@ -121,6 +123,7 @@ export default function Workspace() {
   useEffect(()=>{
     let useDark = false;
     try { const stored = localStorage.getItem("briefready-dashboard-theme"); if (stored) useDark = stored === "dark"; } catch {}
+    try { const storedSound = localStorage.getItem(SOUND_STORAGE_KEY); if (storedSound === "false") setSoundEnabled(false); } catch {}
     setDark(useDark); document.documentElement.dataset.theme = useDark ? "dark" : "light";
   },[]);
 
@@ -182,8 +185,16 @@ export default function Workspace() {
   function setTheme(theme: "light" | "dark") {
     setDark(theme === "dark"); document.documentElement.dataset.theme = theme;
     try {localStorage.setItem("briefready-dashboard-theme",theme);} catch {}
+    playSound("toggle", soundEnabled);
+  }
+  function toggleSound() {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    try {localStorage.setItem(SOUND_STORAGE_KEY, String(next));} catch {}
+    if (next) playSound("toggle", true);
   }
   function loadDemoRequest() {
+    playSound("click", soundEnabled);
     const current = demoCursor.current ?? DEMO_REQUESTS.findIndex(demo => demo.text === request);
     let next = (current + 1) % DEMO_REQUESTS.length;
     if (DEMO_REQUESTS[next].text === request) next = (next + 1) % DEMO_REQUESTS.length;
@@ -211,6 +222,7 @@ export default function Workspace() {
     const targetRequest = overrideRequest ?? request;
     if (targetRequest.trim().length < 3) { setError("Enter at least 3 characters to analyse a request."); sourceRef.current?.focus(); return; }
     active.current = true; setBusy(true); setError(""); setNotice("");
+    playSound("analyse", soundEnabled);
     const started = performance.now();
     let navigating = false;
     const controller = new AbortController();
@@ -244,13 +256,14 @@ export default function Workspace() {
                 : "Complete revised brief analysed and compared against baseline.")
             : ""
       );
+      playSound("success", soundEnabled);
       if (!reply && !showResults) {
         const remaining = reducedMotion ? 0 : 700 - (performance.now() - started);
         if (remaining > 0) await new Promise<void>(resolve=>window.setTimeout(resolve,remaining));
         navigating = true;
         router.push("/results");
       }
-    } catch (e) {setError(e instanceof Error && e.name === "AbortError" ? "The request timed out. Try again." : e instanceof Error ? e.message : "Could not connect. Try again.");}
+    } catch (e) {playSound("error", soundEnabled);setError(e instanceof Error && e.name === "AbortError" ? "The request timed out. Try again." : e instanceof Error ? e.message : "Could not connect. Try again.");}
     finally {clearTimeout(timer);active.current=false;if (!navigating) setBusy(false);}
   }
   function saveVersion(setAsBaseline = false, customVersions = versions, customBaselineId = baselineId) {
@@ -277,6 +290,7 @@ export default function Workspace() {
     }
     setVersions(outcome.versions);
     setBaselineId(outcome.baselineId);
+    playSound("success", soundEnabled);
     if (savedFlashTimer.current !== null) window.clearTimeout(savedFlashTimer.current);
     setSavedFlash(true);
     savedFlashTimer.current = window.setTimeout(()=>setSavedFlash(false), 2400);
@@ -377,6 +391,7 @@ export default function Workspace() {
     setItemReviews(outcome.itemReviews);
     setApprovalRecord(outcome.approvalRecord);
     setReviewStarted(true);
+    playSound("success", soundEnabled);
     setNotice(`Approved and saved as Version ${outcome.version.version}.`);
   }
   async function copy() {
@@ -409,6 +424,7 @@ export default function Workspace() {
         <header className="nav-wrap"><BlurFade as="nav" className="nav-glass" aria-label="Main" blur="4px" duration={.3}>
           <Link className="top-location" href={showResults ? "/#request" : "#request"}><ScanLine/><span>Brief workspace</span></Link>
           <span className="context-pill"><span className="dot Confirmed"/>Team Cybertrons</span>
+          <button type="button" className="theme" onClick={toggleSound} aria-pressed={soundEnabled} aria-label={soundEnabled ? "Mute sounds" : "Enable sounds"} title={soundEnabled ? "Mute sounds" : "Enable sounds"}>{soundEnabled ? <Volume2/> : <VolumeX/>}</button>
           <AnimatedThemeToggler theme={dark ? "dark" : "light"} onThemeChange={setTheme}/>
         </BlurFade></header>
         <main className="shell" aria-label={showResults ? "Analysis results" : "Brief workspace"}>
@@ -423,9 +439,10 @@ export default function Workspace() {
               onSelectFilter={(state)=>{setTab("Requirements");setFilter(state);}}
             />
           </BlurFade>}
-      {!showResults && <div className="desk"><BlurFade as="section" className="panel request" id="request" delay={.055}><div className="panel-head request-head"><span className="icon-box"><FileText/></span><h2>Client request</h2><OriginButton className="demo-request h-10 px-4" aria-controls="client-text" disabled={busy || !hydrated} onClick={loadDemoRequest}><Shuffle aria-hidden="true"/>Demo message</OriginButton></div><span className="sr-only" role="status">{demoAnnouncement}</span><label htmlFor="client-text">Paste the client’s original message below.</label><motion.textarea id="client-text" ref={sourceRef} disabled={busy} value={request} maxLength={16000} placeholder="What would your client like to build?" animate={{opacity:demoFading ? 0 : 1,filter:demoFading ? "blur(3px)" : "blur(0px)"}} transition={{duration:reducedMotion ? 0 : .16,ease:"easeInOut"}} onChange={e=>{setRequest(e.target.value);setError("");setNotice("");}}/><div className="request-actions"><span className="counter">{request.length.toLocaleString("en-US")} / 16,000</span><OriginButton loading={busy} disabled={busy} onClick={()=>run(stale ? [] : answers)}>{busy ? <LoaderCircle className="spin"/> : <ScanLine/>}{busy ? "Analysing…" : "Analyse request"}<ArrowRight/></OriginButton></div><small className="privacy"><LockKeyhole/>Session only · Processed without external AI</small></BlurFade>
+      {!showResults && <div className="desk"><BlurFade as="section" className="panel request" id="request" delay={.055}><div className="panel-head request-head"><span className="icon-box"><FileText/></span><h2>Client request</h2><OriginButton className="demo-request h-10 px-4" aria-controls="client-text" disabled={busy || !hydrated} onClick={loadDemoRequest}><Shuffle aria-hidden="true"/>Demo message</OriginButton></div><span className="sr-only" role="status">{demoAnnouncement}</span><label htmlFor="client-text">Paste the client’s original message below.</label><motion.textarea id="client-text" ref={sourceRef} disabled={busy} value={request} maxLength={16000} placeholder="What would your client like to build?" animate={{opacity:demoFading ? 0 : 1,filter:demoFading ? "blur(3px)" : "blur(0px)"}} transition={{duration:reducedMotion ? 0 : .16,ease:"easeInOut"}} onChange={e=>{setRequest(e.target.value);setError("");setNotice("");}}/><div className="request-actions"><span className="counter">{request.length.toLocaleString("en-US")} / 16,000</span><OriginButton className="cta-analyse" loading={busy} disabled={busy} onClick={()=>run(stale ? [] : answers)}>{busy ? <LoaderCircle className="spin"/> : <ScanLine/>}{busy ? "Analysing…" : "Analyse request"}<ArrowRight/></OriginButton></div><small className="privacy"><LockKeyhole/>Session only · Processed without external AI</small></BlurFade>
       <BlurFade as="aside" className="flex flex-col gap-3" id="readiness" delay={.1}>
-        <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-primary p-7 text-primary-foreground">
+        <div className="readiness-card-primary relative flex flex-col justify-between overflow-hidden rounded-3xl bg-primary p-7 text-primary-foreground">
+          <div className="readiness-arc" aria-hidden="true" />
           <div
             className="pointer-events-none absolute inset-0 opacity-25"
             style={{
@@ -443,6 +460,9 @@ export default function Workspace() {
           <p className="relative z-10 mt-4 text-xs text-primary-foreground/75">
             {result ? `${result.confirmed} of ${result.total} findings confirmed.` : "Awaiting client request."}
           </p>
+          <div className="readiness-mini-bar relative z-10" aria-hidden="true">
+            <i style={{ width: `${result ? result.score : 0}%` }} />
+          </div>
         </div>
         <div className="grid grid-cols-3 gap-3">
           {states.map((s,i)=><div key={s} className="rounded-3xl border border-border bg-muted p-4 text-center">
@@ -457,7 +477,7 @@ export default function Workspace() {
       <AnimatePresence>{notice && <motion.p key={notice} aria-live="polite" className="feedback feedback-toast" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-6}} transition={{duration:.2}}><CheckCircle2 aria-hidden="true"/>{notice}</motion.p>}</AnimatePresence>{!notice && <p aria-live="polite" className="feedback"/>}{error && <BlurFade as="p" role="alert" className="warning" duration={.24} offset={3}>{error}</BlurFade>}{stale && <p className="warning">The request has changed. Analyse it again to replace the previous results and clarifications.</p>}
       {showResults && result && <BlurFade as="details" className="result-source" delay={.28}><summary>View original client request</summary><p>{result.documents.request}</p></BlurFade>}
       {showResults && <section id="output" className="output"><BlurFade delay={.32}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
-      <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=>{const activeTab = tab===name; return <button key={name} aria-pressed={activeTab} onClick={()=>setTab(name)} className={activeTab ? "selected" : ""}>{activeTab && <motion.span layoutId="active-workspace-tab" className="tab-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="tab-label"><Icon/>{name}</span></button>;})}</div>
+      <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=>{const activeTab = tab===name; return <button key={name} aria-pressed={activeTab} onClick={()=>{if (!activeTab) playSound("click", soundEnabled); setTab(name);}} className={activeTab ? "selected" : ""}>{activeTab && <motion.span layoutId="active-workspace-tab" className="tab-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="tab-label"><Icon/>{name}</span></button>;})}</div>
       </BlurFade>
       <AnimatePresence mode="wait" initial={false}>
       <motion.div
@@ -514,7 +534,7 @@ export default function Workspace() {
         })}
       </> :
       !result ? <div className="empty"><span className="empty-icon"><ClipboardList/></span><h3>{tab === "Requirements" ? "Your requirements will appear here" : tab+" will appear here"}</h3><p>{hydrated ? "Analyse a client request to get started." : "Loading this session’s results…"}</p>{hydrated && <Link className="secondary" href="/#request">Go to client request</Link>}</div> :
-      tab==="Requirements" ? <><div className="filters" aria-label="Filter requirements">{(["All",...states] as const).map(s=><button key={s} aria-pressed={s===filter} onClick={()=>setFilter(s)}>{s}</button>)}</div>{result.findings.filter(f=>filter==="All" || f.status===filter).map((f,idx)=><PopItem key={f.id} index={idx}><article className="finding"><div className="meta"><span className={"badge "+f.status}>{f.status}</span>{f.kind}</div><h3>{f.text}</h3><p>{f.reason}</p><Evidence item={f} result={result}/></article></PopItem>)}{!result.findings.some(f=>filter==="All" || f.status===filter) && <p className="empty">No matching findings.</p>}</> :
+      tab==="Requirements" ? <><div className="filters" aria-label="Filter requirements">{(["All",...states] as const).map(s=>{const activeFilter = s===filter; return <button key={s} aria-pressed={activeFilter} onClick={()=>{if (!activeFilter) playSound("click", soundEnabled); setFilter(s);}}>{activeFilter && <motion.span layoutId="req-filter-pill" className="filter-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="filter-label">{s}</span></button>;})}</div><AnimatePresence mode="wait" initial={false}><motion.div key={filter} initial={reducedMotion ? false : {opacity:0,y:6}} animate={{opacity:1,y:0}} exit={reducedMotion ? {opacity:0} : {opacity:0,y:-4}} transition={{duration:reducedMotion ? 0 : .18,ease:[.22,1,.36,1]}}>{result.findings.filter(f=>filter==="All" || f.status===filter).map((f,idx)=><PopItem key={f.id} index={idx} baseDelay={0.02}><article className="finding"><div className="meta"><span className={"badge "+f.status}>{f.status}</span>{f.kind}</div><h3>{f.text}</h3><p>{f.reason}</p><Evidence item={f} result={result}/></article></PopItem>)}{!result.findings.some(f=>filter==="All" || f.status===filter) && <p className="empty">No matching findings.</p>}</motion.div></AnimatePresence></> :
       tab==="Project brief" ? <><div className="tools-row"><label htmlFor="brief">Editable project brief</label><div><OriginButton className="h-9 px-3.5 text-xs" onClick={copy}><Copy/>Copy</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={download}><ArrowDownToLine/>Export .md</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={()=>window.print()}><FileText/>Print / PDF</OriginButton></div></div><textarea id="brief" className="brief-editor" disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}/>{prior && <details><summary>Previous edited draft</summary><pre>{prior}</pre></details>}</> :
       tab==="Checklist" ? <><div className="tools-row"><h3>Confirmed deliverables</h3><span>{checked.length} / {result.checklist.length} complete</span></div>{result.checklist.map((f,idx)=><PopItem key={f.id} index={idx}><label className="check-row"><input type="checkbox" checked={checked.includes(f.id)} onChange={()=>setChecked(v=>v.includes(f.id) ? v.filter(id=>id!==f.id) : [...v,f.id])}/><span>{f.text}</span></label></PopItem>)}{!result.checklist.length && <p className="empty">No confirmed deliverables yet.</p>}</> :
       tab==="Scope changes" ? <>
@@ -530,7 +550,7 @@ export default function Workspace() {
           <form className="finding updated-scope-form" onSubmit={e=>{e.preventDefault();run([],false,updatedDraft,true);}}>
             <label htmlFor="updated-client-text">Compare updated client requirements against Baseline v{baselineVersion.version}</label>
             <div className="filters" role="group" aria-label="Update handling mode">
-              {([["auto","Auto-detect"],["partial","Partial client update"],["complete","Complete revised brief"]] as const).map(([mode,label])=><button type="button" key={mode} aria-pressed={updateMode===mode} onClick={()=>setUpdateMode(mode)}>{label}</button>)}
+              {([["auto","Auto-detect"],["partial","Partial client update"],["complete","Complete revised brief"]] as const).map(([mode,label])=>{const activeMode = updateMode===mode; return <button type="button" key={mode} aria-pressed={activeMode} onClick={()=>{if (!activeMode) playSound("click", soundEnabled); setUpdateMode(mode);}}>{activeMode && <motion.span layoutId="update-mode-pill" className="filter-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="filter-label">{label}</span></button>;})}
             </div>
             <textarea id="updated-client-text" maxLength={16000} disabled={busy} value={updatedDraft} placeholder="Paste a partial client update (e.g. “Also add a blog” or “Remove the contact form”) or a complete revised brief…" onChange={e=>setUpdatedDraft(e.target.value)}/>
             <div className="version-actions">
@@ -541,8 +561,7 @@ export default function Workspace() {
           {comparison && <>
             {comparison.tentativeChangeCount > 0 && <p className="warning" role="status"><AlertTriangle aria-hidden="true"/> {comparison.tentativeChangeCount} unclear or tentative {comparison.tentativeChangeCount === 1 ? "change is" : "changes are"} not treated as confirmed commitments.</p>}
             <div className="filters" aria-label="Filter scope changes">
-              <button type="button" aria-pressed={changeFilter==="All"} onClick={()=>setChangeFilter("All")}>All ({comparison.changes.length})</button>
-              {changeTypes.map(type=><button type="button" key={type} aria-pressed={changeFilter===type} onClick={()=>setChangeFilter(type)}>{type} ({comparison.counts[type]})</button>)}
+              {([["All", comparison.changes.length], ...changeTypes.map(t => [t, comparison.counts[t]] as const)] as const).map(([type, count])=>{const activeChange = changeFilter===type; return <button type="button" key={type} aria-pressed={activeChange} onClick={()=>{if (!activeChange) playSound("click", soundEnabled); setChangeFilter(type);}}>{activeChange && <motion.span layoutId="change-filter-pill" className="filter-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="filter-label">{type} ({count})</span></button>;})}
             </div>
             {comparison.changes.filter(c=>changeFilter==="All" || c.changeType===changeFilter).map((c,idx)=><PopItem key={c.id} index={idx}><article className="finding diff-card">
               <div className="meta">
