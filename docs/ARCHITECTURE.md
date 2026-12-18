@@ -29,7 +29,7 @@ Readiness equals round(100 × confirmed findings / all findings). The numerator 
 
 Send Content-Type application/json. The body has a request string and an optional ordered answers array of objects with target and text. Each target is an open question ID from the preceding analysis. Success returns findings, source documents, checklist, questions, brief, counts and score. Failures have an error string. Responses use 400 for malformed transport, 403 for a mismatched browser origin, 413 for an oversized body, 415 for an unsupported media type and 422 for an invalid request or answer.
 
-Limits are 192 KiB per encoded body, 16,000 UTF-16 units per request, 1,000 per answer, 80 answers, 200 statements per source and 300 combined active statements. The UI serialises submissions and rejects stale clarification attempts after source edits. Source content is rendered as escaped React text. The application has no external font, image or analytics requests.
+Limits are 192 KiB per encoded body, 16,000 UTF-16 units per request, 1,000 per answer, 80 answers, 200 statements per source and 300 combined active statements. The UI serialises submissions and rejects stale clarification attempts after source edits. Source content is rendered as escaped React text. The opening intro (`components/ui/handwriting-svg.tsx`) fetches a `.ttf` font from `cdn.21st.dev` with an SVG text fallback when offline; there are no analytics requests.
 
 ## Round 3: scope, versioning and review
 
@@ -37,9 +37,17 @@ Limits are 192 KiB per encoded body, 16,000 UTF-16 units per request, 1,000 per 
 | --- | --- |
 | lib/versions.mjs | Save immutable snapshots and choose baselines |
 | lib/review.mjs | Item review states, final approval gates, revision feedback and re-approval after edits |
-| lib/engine.mjs | Contextual reconciliation, scope comparison, partial-update merge, duplicate normalization and conflict resolution |
+| lib/engine.mjs | Contextual reconciliation, scope comparison, partial-update merge, compound-deliverable splitting, budget/date conflict detection, duplicate normalization |
 | lib/sounds.ts | Local UI sound feedback and preference |
-| components/Workspace.tsx | Review and diff controls, local persistence and loading states |
+| components/Workspace.tsx | Review and diff controls, requirement-editing revision resolution, next-step guidance, inline clarification loading and local persistence |
+| components/InteractiveDemoModal.tsx | Isolated guided 7-step interactive demo powered by the live deterministic engine |
+
+### Defect fixes implemented
+
+- **Contradictory budget detection**: `quantity()` parses currency prefixes/suffixes (`INR`, `Rs.`, `₹`, `USD`, `$`, `EUR`, `€`, `GBP`, `£`), Indian and standard comma grouping, and `k` suffixes while distinguishing ranges, scoped costs (`design budget` vs. `hosting budget`), and explicit corrections (`Actually, budget is ...`). Incompatible budgets for the same scope are marked `Unclear`, linked with both sources, and block final approval until resolved.
+- **Partial scope cancellation**: `splitCompoundItems()` splits comma/and-separated deliverable lists while preserving exact UTF-16 spans, and `termsMatchExclusion()` prevents destructive single-word overlap matching. Cancelling `"Stripe payments"` removes only that item and preserves sibling deliverables as `Unchanged`.
+- **Contextual deadline reconciliation**: `followUpAlternative()` recognizes `"Also Monday works too."`, `settledDate` handles natural confirmations (`"Yes, Monday."`), and conflict resolution retires all superseded dates into `relatedSources` while keeping independent milestone dates separate.
+- **Revision resolution editing workflow**: Resolving a revision request in **Client review** opens an inline editor that rejects unchanged text, reanalyses the corrected requirement via `POST /api/analyse`, returns it to Pending Review requiring fresh approval, and preserves all historical approved versions.
 
 A partial client update merges with the baseline; omitted requirements are retained unless withdrawn or replaced. A complete revised brief is compared against the baseline as a replacement. The comparison distinguishes added, modified, removed and unchanged findings; tentative changes are not promoted to confirmed commitments.
 

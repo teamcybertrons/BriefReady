@@ -44,6 +44,13 @@ The server processes requests without an application database and returns no-sto
 
 ## Verification
 
-`npm test` runs analysis, HTTP, scope/versioning and approval/review tests. `npm run typecheck` checks types. `npm run build` creates the production bundle. There is no dedicated lint script in the current package.json.
+`npm test` runs analysis, HTTP, scope/versioning, approval/review and Round 3 defect regression suites (**69 / 69 passed**). `node scripts/run-eval.mjs` evaluates an independent 32-message labelled dataset ([tests/eval-dataset.json](tests/eval-dataset.json)): **31 / 32 passed (96.9%)** — 1 genuine miss (`eval-07`: `"Design review: Friday. Launch date is Monday."`, where `"Design review:"` matched the leading `design` delivery verb instead of a milestone constraint). `npm run typecheck` checks types. `npm run build` creates the production bundle. There is no dedicated lint script in the current `package.json`.
+
+## Roadmap
+
+- Server-backed project persistence with shareable, authenticated external client review links.
+- Improved milestone-noun vs. delivery-verb disambiguation (e.g., `"Design review: Friday"`).
+- Multilingual client-request analysis beyond English.
+- Automated Playwright end-to-end tests covering mobile/tablet/desktop viewports, Markdown export, and rendered PDF print output.
 
 See [Architecture](docs/ARCHITECTURE.md), [Deployment](docs/DEPLOYMENT.md), [Credits](docs/CREDITS.md) and [Third-party notices](THIRD_PARTY_NOTICES.md). AI coding assistance and reused components are disclosed in the credits.

@@ -1,0 +1,179 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { analyse, compareAnalyses, mergeIncrementalUpdate } from "../lib/engine.mjs";
+import { applyItemDecision, approveBrief, getReviewSummary, reconcileItemReviews } from "../lib/review.mjs";
+import { computeVersionFingerprint, createVersion, parseVersionStore } from "../lib/versions.mjs";
+
+test("P0-1: contradictory budgets (INR prefix, symbols, Indian commas, mixed currencies) block approval until resolved", () => {
+  const cases = [
+    ["Budget is INR 20,000. Budget is INR 40,000.", "Budget is INR 40,000."],
+    ["Budget is Rs. 50,000. Budget is ₹80,000.", "Budget is ₹80,000."],
+    ["Budget is $5,000. Budget is EUR 5,000.", "Budget is $5,000."],
+    ["Budget is INR 1,00,000. Budget is INR 1,50,000.", "Budget is INR 1,50,000."]
+  ];
+
+  for (const [request, resolution] of cases) {
+    const initial = analyse({ request, answers: [] });
+    const budgetQuestion = initial.questions.find(q => /budget/i.test(q.question || ""));
+    assert.ok(budgetQuestion, `Expected budget conflict question for: ${request}`);
+
+    const budgetFindings = initial.findings.filter(f => /\bbudget\b/i.test(f.text) && f.source);
+    assert.equal(budgetFindings.length, 2, `Expected 2 linked budget findings for: ${request}`);
+    assert.ok(budgetFindings.every(f => f.status === "Unclear"), `Expected both budgets Unclear for: ${request}`);
+    assert.ok(budgetFindings[0].relatedSources?.length >= 1, "Expected source evidence preserved");
+
+    const revState = reconcileItemReviews(initial.findings, {}).itemReviews;
+    const summary = getReviewSummary({
+      result: initial,
+      itemReviews: revState,
+      approvalRecord: null,
+      currentFingerprint: computeVersionFingerprint({ request, answers: [], brief: initial.brief })
+    });
+    assert.equal(summary.canApprove, false, "Final approval must be blocked on contradictory budget");
+
+    const resolved = analyse({ request, answers: [{ target: budgetQuestion.id, text: resolution }] });
+    const confirmedBudgets = resolved.findings.filter(f => f.status === "Confirmed" && /\bbudget\b/i.test(f.text));
+    assert.equal(confirmedBudgets.length, 1, `Expected single confirmed budget after resolving: ${request}`);
+    assert.equal(confirmedBudgets[0].text, resolution);
+    assert.equal(confirmedBudgets[0].relatedSources.length, 2, "Both superseded budget quotes must remain linked");
+  }
+});
+
+test("P0-1: budget ranges, separate scoped costs, and explicit corrections are not contradictions", () => {
+  const range = analyse({ request: "Budget is INR 20,000 to INR 40,000." });
+  assert.equal(range.questions.some(q => /Which budget/i.test(q.question || "")), false);
+
+  const separate = analyse({ request: "Design budget is $2,000. Hosting budget is $500." });
+  assert.equal(separate.questions.some(q => /Which budget/i.test(q.question || "")), false);
+  assert.equal(separate.findings.filter(f => f.status === "Confirmed" && /\bbudget\b/i.test(f.text)).length, 2);
+
+  const corrected = analyse({ request: "Budget is INR 20,000. Actually, budget is INR 40,000." });
+  assert.equal(corrected.questions.some(q => /Which budget/i.test(q.question || "")), false);
+  const finalBudgets = corrected.findings.filter(f => f.status === "Confirmed" && /\bbudget\b/i.test(f.text));
+  assert.equal(finalBudgets.length, 1);
+  assert.match(finalBudgets[0].text, /40,000/);
+  assert.equal(finalBudgets[0].relatedSources.length, 1);
+});
+
+test("P0-2: partial scope cancellation removes only the cancelled feature from compound requirements", () => {
+  const orig = analyse({
+    request: "Include product catalog, shopping cart, Stripe payments and an admin dashboard."
+  });
+  const upd = analyse({ request: "Remove Stripe payments." });
+  const merged = mergeIncrementalUpdate(orig, upd);
+
+  assert.ok(merged.checklist.some(f => /product catalog/i.test(f.text)));
+  assert.ok(merged.checklist.some(f => /shopping cart/i.test(f.text)));
+  assert.ok(merged.checklist.some(f => /admin dashboard/i.test(f.text)));
+  assert.equal(merged.checklist.some(f => /stripe payments/i.test(f.text)), false);
+
+  const diff = compareAnalyses(orig, merged);
+  assert.deepEqual(diff.counts, { Added: 0, Modified: 0, Removed: 1, Unchanged: 3 });
+  const removed = diff.changes.find(c => c.changeType === "Removed");
+  assert.match(removed.previous.text, /Stripe payments/i);
+  assert.match(removed.updated.text, /Remove Stripe payments/i);
+  assert.ok(removed.previous.source && removed.updated.source);
+
+  // Non-destructive matching: unrelated feature sharing a generic word is preserved
+  const genericOrig = analyse({ request: "Build a user analytics dashboard. Add a user export tool." });
+  const genericUpd = analyse({ request: "Remove user export tool." });
+  const genericMerged = mergeIncrementalUpdate(genericOrig, genericUpd);
+  assert.ok(genericMerged.checklist.some(f => /analytics dashboard/i.test(f.text)));
+  assert.equal(genericMerged.checklist.some(f => /export tool/i.test(f.text)), false);
+});
+
+test("P0-3: contextual deadline contradictions supersede obsolete dates while preserving independent milestones", () => {
+  const request = "Build a website. Delivery deadline: Friday. Also Monday works too.";
+  const initial = analyse({ request });
+  const q = initial.questions.find(f => /Which delivery deadline/i.test(f.question || ""));
+  assert.ok(q);
+  assert.equal(initial.findings.filter(f => f.status === "Confirmed" && /Friday|Monday/i.test(f.text)).length, 0);
+
+  const resolved = analyse({ request, answers: [{ target: q.id, text: "Yes, Monday." }] });
+  const confirmedDates = resolved.findings.filter(f => f.status === "Confirmed" && /Friday|Monday/i.test(f.text));
+  assert.equal(confirmedDates.length, 1);
+  assert.equal(confirmedDates[0].text, "Delivery deadline: Monday.");
+  assert.equal(confirmedDates[0].relatedSources.length, 2);
+
+  // Independent milestone dates must not be treated as conflicts
+  const independent = analyse({ request: "Design review: Friday. Launch date is Monday." });
+  assert.equal(independent.questions.some(f => /Which .*deadline|Which launch/i.test(f.question || "")), false);
+});
+
+test("P1: revision correction, re-approval, historical version preservation, and duplicate prevention", () => {
+  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 5 pages pass QA.";
+  const base = analyse({ request });
+
+  const v1 = approveBrief({
+    versions: [],
+    baselineId: null,
+    request,
+    answers: [],
+    result: base,
+    brief: base.brief,
+    checked: [],
+    itemReviews: reconcileItemReviews(base.findings, {}).itemReviews,
+    approvalRecord: null,
+    now: () => "2026-12-19T02:00:00.000Z"
+  });
+  assert.equal(v1.ok, true);
+
+  // Request revision on deliverable
+  const target = base.findings.find(f => f.kind === "Deliverable");
+  const revReq = applyItemDecision({
+    itemReviews: v1.itemReviews,
+    finding: target,
+    decision: "revision_requested",
+    feedback: "Update website scope to 8 pages.",
+    approvalRecord: v1.approvalRecord
+  });
+  assert.equal(revReq.ok, true);
+  assert.equal(revReq.approvalRecord, null);
+
+  // Apply corrected requirement and reconcile
+  const merged = mergeIncrementalUpdate(base, analyse({ request: "Change the website to 8 pages." }));
+  const reconciled = reconcileItemReviews(merged.findings, revReq.itemReviews);
+  const afterSummary = getReviewSummary({
+    result: merged,
+    itemReviews: reconciled.itemReviews,
+    approvalRecord: revReq.approvalRecord,
+    currentFingerprint: computeVersionFingerprint({ request: merged.documents.request, answers: [], brief: merged.brief }),
+    reviewStarted: true
+  });
+  assert.equal(afterSummary.status, "In Review");
+  assert.notEqual(afterSummary.status, "Approved");
+
+  // Re-approve and ensure historical v1 is preserved alongside v2
+  const allApproved = Object.fromEntries(
+    Object.entries(reconciled.itemReviews).map(([k, v]) => [k, { ...v, decision: "approved", needsReapproval: false }])
+  );
+  const v2 = approveBrief({
+    versions: v1.versions,
+    baselineId: v1.baselineId,
+    request: merged.documents.request,
+    answers: [],
+    result: merged,
+    brief: merged.brief,
+    checked: [],
+    itemReviews: allApproved,
+    approvalRecord: null,
+    now: () => "2026-12-19T02:10:00.000Z"
+  });
+  assert.equal(v2.ok, true);
+  assert.equal(v2.versions.length, 2);
+  assert.equal(v2.versions.find(v => v.version === 1).approvalStatus, "Approved");
+  assert.equal(v2.versions.find(v => v.version === 2).approvalStatus, "Approved");
+
+  // Duplicate version and refresh persistence
+  const dupVer = createVersion({
+    versions: v2.versions,
+    baselineId: v2.baselineId,
+    request: merged.documents.request,
+    answers: [],
+    result: merged,
+    brief: merged.brief,
+    checked: []
+  });
+  assert.equal(dupVer.ok, false);
+  assert.equal(parseVersionStore(JSON.stringify({ versions: v2.versions, baselineId: v2.baselineId })).versions.length, 2);
+});

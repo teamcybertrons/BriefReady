@@ -9,8 +9,9 @@ import { BlurFade } from "./ui/blur-fade";
 import { AnimatedThemeToggler } from "./ui/animated-theme-toggler";
 import { OriginButton } from "./ui/origin-button";
 import { StatsBento } from "./ui/stats-bento";
+import { InteractiveDemoModal } from "./InteractiveDemoModal";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
-import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, Play, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
 import { SOUND_STORAGE_KEY, playSound } from "../lib/sounds";
 import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
@@ -109,9 +110,13 @@ export default function Workspace() {
   const [reviewStarted,setReviewStarted] = useState(false);
   const [openRevisionId,setOpenRevisionId] = useState<string | null>(null);
   const [revisionDrafts,setRevisionDrafts] = useState<Record<string,string>>({});
+  const [editRevisionId,setEditRevisionId] = useState<string | null>(null);
+  const [editRevisionDrafts,setEditRevisionDrafts] = useState<Record<string,string>>({});
+  const [demoOpen,setDemoOpen] = useState(false);
   const [savedFlash,setSavedFlash] = useState(false);
   const savedFlashTimer = useRef<number | null>(null);
   const [busy,setBusy] = useState(false);
+  const [fullBusy,setFullBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [dark,setDark] = useState(false);
@@ -221,7 +226,7 @@ export default function Workspace() {
     if (active.current) return;
     const targetRequest = overrideRequest ?? request;
     if (targetRequest.trim().length < 3) { setError("Enter at least 3 characters to analyse a request."); sourceRef.current?.focus(); return; }
-    active.current = true; setBusy(true); setError(""); setNotice("");
+    active.current = true; setBusy(true); if (!reply) setFullBusy(true); setError(""); setNotice("");
     playSound("analyse", soundEnabled);
     const started = performance.now();
     let navigating = false;
@@ -264,7 +269,56 @@ export default function Workspace() {
         router.push("/results");
       }
     } catch (e) {playSound("error", soundEnabled);setError(e instanceof Error && e.name === "AbortError" ? "The request timed out. Try again." : e instanceof Error ? e.message : "Could not connect. Try again.");}
-    finally {clearTimeout(timer);active.current=false;if (!navigating) setBusy(false);}
+    finally {clearTimeout(timer);active.current=false;if (!navigating) {setBusy(false);setFullBusy(false);}}
+  }
+  async function resolveRevisionWithEdit(finding: Finding, correctedText: string) {
+    if (active.current || !result) return;
+    const trimmed = correctedText.trim();
+    if (trimmed.length < 3) {
+      setError("Enter at least 3 characters for the corrected requirement.");
+      return;
+    }
+    if (trimmed === finding.text.trim()) {
+      setError("Update the requirement wording before resolving the revision.");
+      return;
+    }
+    active.current = true; setBusy(true); setError(""); setNotice("");
+    playSound("analyse", soundEnabled);
+    try {
+      const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:trimmed,answers:[]}),cache:"no-store"});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not reanalyse the corrected requirement.");
+      const updatedAnalysis = mergeIncrementalUpdate(result, payload as Analysis);
+      const reconciled = reconcileItemReviews(updatedAnalysis.findings, itemReviews);
+      // Mark the edited requirement(s) as Pending Review requiring fresh approval.
+      const nextReviews = { ...reconciled.itemReviews };
+      const updateIds = Object.keys(nextReviews).filter(id => id.startsWith("update-") || reconciled.changedApprovedIds.includes(id));
+      for (const id of updateIds) {
+        nextReviews[id] = {
+          ...nextReviews[id],
+          decision: "pending",
+          feedback: "",
+          needsReapproval: true,
+          updatedAt: new Date().toISOString()
+        };
+      }
+      setRequest(updatedAnalysis.documents.request);
+      setResult(updatedAnalysis);
+      setBrief(updatedAnalysis.brief);
+      setItemReviews(nextReviews);
+      setApprovalRecord(null);
+      setReviewStarted(true);
+      setEditRevisionId(null);
+      setEditRevisionDrafts(prev => ({ ...prev, [finding.id]: "" }));
+      playSound("success", soundEnabled);
+      setNotice("Corrected requirement reanalysed and returned to Pending Review. Fresh approval is required.");
+    } catch (e) {
+      playSound("error", soundEnabled);
+      setError(e instanceof Error ? e.message : "Could not connect. Try again.");
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
   }
   function saveVersion(setAsBaseline = false, customVersions = versions, customBaselineId = baselineId) {
     setError("");
@@ -428,7 +482,7 @@ export default function Workspace() {
           <AnimatedThemeToggler theme={dark ? "dark" : "light"} onThemeChange={setTheme}/>
         </BlurFade></header>
         <main className="shell" aria-label={showResults ? "Analysis results" : "Brief workspace"}>
-          {showResults ? <BlurFade as="section" key="results-hero" className="hero result-hero" duration={.48}><div className="hero-text"><div className="section-eyebrow">BriefReady / Results</div><h1 ref={headingRef} tabIndex={-1}>Analysis results<span>.</span></h1><p>Review what’s confirmed, resolve open questions, and finish your project brief.</p></div><div className="hero-actions"><Link href="/#request" className="hero-secondary"><ArrowRight className="back-icon"/>Back to request</Link>{result && <OriginButton disabled={busy || stale} onClick={()=>saveVersion(!baselineVersion)}>{savedFlash ? <CheckCheck/> : savedMatchingVersion ? <CheckCircle2/> : baselineVersion ? <Bookmark/> : <BookmarkCheck/>}{savedFlash ? "Saved!" : savedMatchingVersion ? `Saved (v${savedMatchingVersion.version})` : baselineVersion ? "Save version" : "Save as baseline"}</OriginButton>}{result && <OriginButton onClick={()=>{setTab("Project brief");document.getElementById("output")?.scrollIntoView({block:"start"});}}><FilePenLine/>Open project brief</OriginButton>}</div></BlurFade> : <BlurFade as="section" key="request-hero" className="hero"><div className="hero-text"><div className="section-eyebrow">CodeEncoders / Round 3</div><h1>Brief workspace<span>.</span></h1><p>Turn a client request into a clear, evidence-backed project brief.</p></div>{result && <div className="hero-actions"><Link className="hero-secondary" href="/results"><ClipboardList/>View last analysis</Link></div>}</BlurFade>}
+          {showResults ? <BlurFade as="section" key="results-hero" className="hero result-hero" duration={.48}><div className="hero-text"><div className="section-eyebrow">BriefReady / Results</div><h1 ref={headingRef} tabIndex={-1}>Analysis results<span>.</span></h1><p>Review what’s confirmed, resolve open questions, and finish your project brief.</p></div><div className="hero-actions"><Link href="/#request" className="hero-secondary"><ArrowRight className="back-icon"/>Back to request</Link>{result && <OriginButton disabled={busy || stale} onClick={()=>saveVersion(!baselineVersion)}>{savedFlash ? <CheckCheck/> : savedMatchingVersion ? <CheckCircle2/> : baselineVersion ? <Bookmark/> : <BookmarkCheck/>}{savedFlash ? "Saved!" : savedMatchingVersion ? `Saved (v${savedMatchingVersion.version})` : baselineVersion ? "Save version" : "Save as baseline"}</OriginButton>}{result && <OriginButton onClick={()=>{setTab("Project brief");document.getElementById("output")?.scrollIntoView({block:"start"});}}><FilePenLine/>Open project brief</OriginButton>}</div></BlurFade> : <BlurFade as="section" key="request-hero" className="hero"><div className="hero-text"><div className="section-eyebrow">CodeEncoders / Round 3</div><h1>Brief workspace<span>.</span></h1><p>Turn a client request into a clear, evidence-backed project brief.</p></div><div className="hero-actions"><OriginButton onClick={()=>{playSound("click", soundEnabled); setDemoOpen(true);}}><Play/>Try Interactive Demo</OriginButton>{result && <Link className="hero-secondary" href="/results"><ClipboardList/>View last analysis</Link>}</div></BlurFade>}
           {showResults && result && <BlurFade delay={.05}>
             <StatsBento
               score={result.score}
@@ -476,7 +530,13 @@ export default function Workspace() {
       </BlurFade></div>}
       <AnimatePresence>{notice && <motion.p key={notice} aria-live="polite" className="feedback feedback-toast" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-6}} transition={{duration:.2}}><CheckCircle2 aria-hidden="true"/>{notice}</motion.p>}</AnimatePresence>{!notice && <p aria-live="polite" className="feedback"/>}{error && <BlurFade as="p" role="alert" className="warning" duration={.24} offset={3}>{error}</BlurFade>}{stale && <p className="warning">The request has changed. Analyse it again to replace the previous results and clarifications.</p>}
       {showResults && result && <BlurFade as="details" className="result-source" delay={.28}><summary>View original client request</summary><p>{result.documents.request}</p></BlurFade>}
-      {showResults && <section id="output" className="output"><BlurFade delay={.32}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
+      {showResults && <section id="output" className="output"><BlurFade delay={.32}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && !stale && (()=>{
+        if (result.questions.length > 0) return <button type="button" className="badge workflow-changes-requested" onClick={()=>{playSound("click", soundEnabled); setTab("Questions");}}>Next: Resolve {result.questions.length} clarification{result.questions.length === 1 ? "" : "s"} →</button>;
+        if (!baselineVersion) return <button type="button" className="badge workflow-in-review" onClick={()=>{playSound("click", soundEnabled); setTab("Version history");}}>Next: Save baseline →</button>;
+        if (reviewSummary.revisionCount > 0) return <button type="button" className="badge workflow-changes-requested" onClick={()=>{playSound("click", soundEnabled); setTab("Client review");}}>Next: Edit {reviewSummary.revisionCount} revision{reviewSummary.revisionCount === 1 ? "" : "s"} →</button>;
+        if (!reviewSummary.isCurrentApproved) return <button type="button" className="badge workflow-in-review" onClick={()=>{playSound("click", soundEnabled); setTab("Client review");}}>Next: Approve brief →</button>;
+        return null;
+      })()}{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
       <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=>{const activeTab = tab===name; return <button key={name} aria-pressed={activeTab} onClick={()=>{if (!activeTab) playSound("click", soundEnabled); setTab(name);}} className={activeTab ? "selected" : ""}>{activeTab && <motion.span layoutId="active-workspace-tab" className="tab-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="tab-label"><Icon/>{name}</span></button>;})}</div>
       </BlurFade>
       <AnimatePresence mode="wait" initial={false}>
@@ -648,8 +708,13 @@ export default function Workspace() {
               <div className="version-actions">
                 <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale || decision === "approved"} onClick={()=>setItemDecision(f,"approved")}><CheckCircle2/>{decision === "approved" ? "Approved" : "Approve item"}</OriginButton>
                 <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>{setOpenRevisionId(isRevisionOpen ? null : f.id);if (!isRevisionOpen && rev?.feedback) setRevisionDrafts(prev=>({...prev,[f.id]:rev.feedback}));}}><MessageSquareWarning/>{isRevisionOpen ? "Cancel revision" : "Request revision"}</OriginButton>
-                {decision === "revision_requested" && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>setItemDecision(f,"pending")}><Check/>Mark revision resolved</OriginButton>}
+                {decision === "revision_requested" && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>{setEditRevisionId(editRevisionId === f.id ? null : f.id);if (editRevisionId !== f.id) setEditRevisionDrafts(prev=>({...prev,[f.id]:prev[f.id] ?? f.text}));}}><FilePenLine/>{editRevisionId === f.id ? "Cancel edit" : "Edit & resolve revision"}</OriginButton>}
               </div>
+              {editRevisionId === f.id && <form className="revision-form" onSubmit={e=>{e.preventDefault();resolveRevisionWithEdit(f,editRevisionDrafts[f.id] ?? f.text);}}>
+                <label htmlFor={"rev-edit-"+f.id}>Corrected requirement wording (reanalysed before returning to Pending Review)</label>
+                <textarea id={"rev-edit-"+f.id} required maxLength={1000} disabled={busy} value={editRevisionDrafts[f.id] ?? f.text} onChange={e=>setEditRevisionDrafts({...editRevisionDrafts,[f.id]:e.target.value})}/>
+                <OriginButton type="submit" className="h-10 px-4 text-xs" disabled={busy || !(editRevisionDrafts[f.id] ?? f.text).trim()}>{busy ? <LoaderCircle className="spin"/> : <Check/>}Reanalyse &amp; return to Pending Review</OriginButton>
+              </form>}
               {isRevisionOpen && <form className="revision-form" onSubmit={e=>{e.preventDefault();setItemDecision(f,"revision_requested",revisionDrafts[f.id] || "");}}>
                 <label htmlFor={"rev-feedback-"+f.id}>Revision feedback</label>
                 <textarea id={"rev-feedback-"+f.id} required maxLength={1000} disabled={busy} value={revisionDrafts[f.id] || ""} placeholder="Describe what needs to be changed or clarified for this requirement…" onChange={e=>setRevisionDrafts({...revisionDrafts,[f.id]:e.target.value})}/>
@@ -663,6 +728,7 @@ export default function Workspace() {
       </motion.div></AnimatePresence></section>}
       <BlurFade as="footer" key={showResults ? "results-footer" : "request-footer"} duration={.32} delay={.12}><span className="brand-small"><Layers3/>BriefReady</span></BlurFade>
     </main></div></div><article className="print-brief"><pre>{brief}</pre></article>
-    <AnimatePresence initial={false}>{busy && <motion.div key="analysis-stage" className="analysis-stage" role="status" aria-live="polite" initial={{opacity:0}} animate={{opacity:1,transition:{duration:reducedMotion ? 0 : .18}}} exit={{opacity:0,transition:{duration:reducedMotion ? 0 : .42,ease:[.33,0,.2,1]}}}><BlurFade className="analysis-stage-inner" duration={.33} blur="5px" direction="up"><MetaballLoader className="analysis-orbit" size={184} aria-hidden="true"/><div className="section-eyebrow">BriefReady</div><h2>{showResults ? "Updating your brief" : "Analysing your request"}</h2></BlurFade></motion.div>}</AnimatePresence>
+    <AnimatePresence initial={false}>{fullBusy && <motion.div key="analysis-stage" className="analysis-stage" role="status" aria-live="polite" initial={{opacity:0}} animate={{opacity:1,transition:{duration:reducedMotion ? 0 : .18}}} exit={{opacity:0,transition:{duration:reducedMotion ? 0 : .42,ease:[.33,0,.2,1]}}}><BlurFade className="analysis-stage-inner" duration={.33} blur="5px" direction="up"><MetaballLoader className="analysis-orbit" size={184} aria-hidden="true"/><div className="section-eyebrow">BriefReady</div><h2>{showResults ? "Updating your brief" : "Analysing your request"}</h2></BlurFade></motion.div>}</AnimatePresence>
+    {demoOpen && <InteractiveDemoModal onClose={()=>setDemoOpen(false)} />}
   </MotionConfig>;
 }
