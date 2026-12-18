@@ -2,6 +2,8 @@ import type { Analysis, Answer } from "./engine.mjs";
 
 export const VERSIONS_STORAGE_KEY: string;
 
+export type ApprovalStatus = "Draft" | "In Review" | "Changes Requested" | "Approved";
+
 export type BriefVersion = {
   id: string;
   version: number;
@@ -12,6 +14,8 @@ export type BriefVersion = {
   brief: string;
   checked: string[];
   fingerprint: string;
+  approvalStatus?: ApprovalStatus;
+  approvedAt?: string | null;
 };
 
 export type VersionStore = {
@@ -30,6 +34,8 @@ export function createVersion(input: {
   brief: string;
   checked: string[];
   setAsBaseline?: boolean;
+  approvalStatus?: ApprovalStatus;
+  approvedAt?: string | null;
   now?: () => string;
 }):
   | { ok: true; version: BriefVersion; versions: BriefVersion[]; baselineId: string }

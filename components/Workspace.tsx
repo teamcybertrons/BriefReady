@@ -8,18 +8,21 @@ import MetaballLoader from "./ui/metaball-loader";
 import { BlurFade } from "./ui/blur-fade";
 import { AnimatedThemeToggler } from "./ui/animated-theme-toggler";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
-import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, RotateCcw, ScanLine, Shuffle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, RotateCcw, ScanLine, ShieldCheck, Shuffle, XCircle } from "lucide-react";
 import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
-import { VERSIONS_STORAGE_KEY, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
+import { VERSIONS_STORAGE_KEY, computeVersionFingerprint, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 import type { BriefVersion } from "../lib/versions.mjs";
+import { REVIEW_STORAGE_KEY, approveBrief, findingSignature, getReviewSummary, parseReviewStore, reconcileItemReviews } from "../lib/review.mjs";
+import type { ApprovalRecord, ItemReview } from "../lib/review.mjs";
 
 const states: State[] = ["Confirmed","Unclear","Missing"];
 const changeTypes: ChangeType[] = ["Added","Modified","Removed","Unchanged"];
 const tabs = [
   {name:"Requirements", icon:FileSearch}, {name:"Project brief", icon:FilePenLine},
   {name:"Checklist", icon:ListChecks}, {name:"Questions", icon:MessageSquareText},
-  {name:"Scope changes", icon:GitCompareArrows}, {name:"Version history", icon:History}
+  {name:"Scope changes", icon:GitCompareArrows}, {name:"Client review", icon:ShieldCheck},
+  {name:"Version history", icon:History}
 ] as const;
 type Tab = typeof tabs[number]["name"];
 
@@ -84,6 +87,11 @@ export default function Workspace() {
   const [updateMode,setUpdateMode] = useState<"auto" | UpdateMode>("auto");
   const [inspectingVersionId,setInspectingVersionId] = useState<string | null>(null);
   const [pendingRestoreId,setPendingRestoreId] = useState<string | null>(null);
+  const [itemReviews,setItemReviews] = useState<Record<string,ItemReview>>({});
+  const [approvalRecord,setApprovalRecord] = useState<ApprovalRecord | null>(null);
+  const [reviewStarted,setReviewStarted] = useState(false);
+  const [openRevisionId,setOpenRevisionId] = useState<string | null>(null);
+  const [revisionDrafts,setRevisionDrafts] = useState<Record<string,string>>({});
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -117,6 +125,15 @@ export default function Workspace() {
         setBaselineId(parsed.baselineId);
       }
     } catch {}
+    try {
+      const storedReview = localStorage.getItem(REVIEW_STORAGE_KEY);
+      if (storedReview) {
+        const parsedReview = parseReviewStore(storedReview);
+        setItemReviews(parsedReview.itemReviews);
+        setApprovalRecord(parsedReview.approvalRecord);
+        setReviewStarted(parsedReview.reviewStarted);
+      }
+    } catch {}
     setHydrated(true);
   },[]);
   useEffect(()=>{
@@ -127,6 +144,10 @@ export default function Workspace() {
     if (!hydrated) return;
     try {localStorage.setItem(VERSIONS_STORAGE_KEY,JSON.stringify({versions,baselineId}));} catch {}
   },[hydrated,versions,baselineId]);
+  useEffect(()=>{
+    if (!hydrated) return;
+    try {localStorage.setItem(REVIEW_STORAGE_KEY,JSON.stringify({itemReviews,approvalRecord,reviewStarted}));} catch {}
+  },[hydrated,itemReviews,approvalRecord,reviewStarted]);
   useEffect(()=>{router.prefetch("/results");},[router]);
   useEffect(()=>{
     if (!showResults || !hydrated) return;
@@ -181,6 +202,9 @@ export default function Workspace() {
       if (overrideRequest !== undefined) setRequest(data.documents.request);
       setResult(data); setAnswers(next); setBrief(data.brief); setFilter("All");
       setChecked(previous=>reply ? previous.filter(id=>data.checklist.some(f=>f.id===id)) : []);
+      const reconciled = reconcileItemReviews(data.findings, itemReviews);
+      setItemReviews(reconciled.itemReviews);
+      setOpenRevisionId(null);
       if (!reply) {setDrafts({}); if (!keepTab) setTab("Requirements");}
       setNotice(
         reply
@@ -210,7 +234,8 @@ export default function Workspace() {
       result,
       brief,
       checked,
-      setAsBaseline
+      setAsBaseline,
+      approvalStatus: reviewSummary.status === "Approved" ? "Draft" : reviewSummary.status
     });
     if (!outcome.ok) {
       if (outcome.duplicateOf && setAsBaseline && outcome.duplicateOf.id !== customBaselineId) {
@@ -239,12 +264,90 @@ export default function Workspace() {
     setResult(v.result);
     setBrief(v.brief);
     setChecked(v.checked);
+    const reconciled = reconcileItemReviews(v.result.findings, itemReviews);
+    setItemReviews(reconciled.itemReviews);
+    setOpenRevisionId(null);
     setPrior("");
     setDrafts({});
     setPendingRestoreId(null);
     setInspectingVersionId(null);
     setError("");
     setNotice(`Restored Version ${v.version} to the active workspace.`);
+  }
+  function setItemDecision(finding: Finding, decision: "pending" | "approved" | "revision_requested", feedback = "") {
+    if (decision === "revision_requested" && !feedback.trim()) {
+      setError("Enter feedback explaining the requested revision.");
+      return;
+    }
+    setError("");
+    setReviewStarted(true);
+    const now = new Date().toISOString();
+    setItemReviews(prev => ({
+      ...prev,
+      [finding.id]: {
+        decision,
+        feedback: decision === "revision_requested" ? feedback.trim() : "",
+        findingSignature: findingSignature(finding),
+        needsReapproval: false,
+        updatedAt: now
+      }
+    }));
+    if (decision === "revision_requested") {
+      setOpenRevisionId(null);
+      setRevisionDrafts(prev => ({ ...prev, [finding.id]: "" }));
+      setNotice("Revision request recorded with feedback.");
+    } else if (decision === "approved") {
+      setNotice("Requirement approved.");
+    } else {
+      setNotice("Revision marked resolved. Review and approve when ready.");
+    }
+  }
+  function approveAllPending() {
+    if (!result) return;
+    setError("");
+    setReviewStarted(true);
+    const now = new Date().toISOString();
+    setItemReviews(prev => {
+      const next = { ...prev };
+      for (const f of reviewSummary.reviewableItems) {
+        if (!next[f.id] || next[f.id].decision === "pending") {
+          next[f.id] = {
+            decision: "approved",
+            feedback: "",
+            findingSignature: findingSignature(f),
+            needsReapproval: false,
+            updatedAt: now
+          };
+        }
+      }
+      return next;
+    });
+    setNotice("All pending requirements approved.");
+  }
+  function handleApproveBrief() {
+    setError("");
+    const outcome = approveBrief({
+      versions,
+      baselineId,
+      request,
+      answers,
+      result,
+      brief,
+      checked,
+      itemReviews,
+      approvalRecord
+    });
+    if (!outcome.ok) {
+      if (outcome.duplicate) setNotice(outcome.reason);
+      else setError(outcome.reason);
+      return;
+    }
+    setVersions(outcome.versions);
+    setBaselineId(outcome.baselineId);
+    setItemReviews(outcome.itemReviews);
+    setApprovalRecord(outcome.approvalRecord);
+    setReviewStarted(true);
+    setNotice(`Approved and saved as Version ${outcome.version.version}.`);
   }
   async function copy() {
     try {await navigator.clipboard.writeText(brief);setNotice("Brief copied.");}
@@ -266,6 +369,8 @@ export default function Workspace() {
   const baselineVersion = versions.find(v => v.id === baselineId) ?? null;
   const comparison: ScopeComparison | null = baselineVersion && result ? compareAnalyses(baselineVersion.result, result) : null;
   const unsaved = hasUnsavedChanges({ request, answers, brief, result, versions });
+  const currentFingerprint = computeVersionFingerprint({ request, answers, brief });
+  const reviewSummary = getReviewSummary({ result, itemReviews, approvalRecord, currentFingerprint, reviewStarted });
   return <MotionConfig reducedMotion="user"><a className="skip" inert={busy} href={showResults ? "#output" : "#request"}>{showResults ? "Skip to results" : "Skip to request"}</a>
     <div className={"dashboard-frame without-rail "+(showResults ? "result-view" : "input-view")} inert={busy} aria-busy={busy}>
 
@@ -285,7 +390,7 @@ export default function Workspace() {
       <BlurFade as="aside" className="panel readiness" id="readiness" delay={.1}><div className="panel-head"><span className="icon-box"><Activity/></span><h2>Project readiness</h2></div><div className="meter"><div className="score">{result ? result.score : "—"}<span>%</span></div><span>{result ? "Confirmed findings" : "Awaiting request"}</span></div><div className="meter-track" aria-hidden="true">{Array.from({length:32},(_,i)=><i key={i} className={result && i < Math.round(result.score*32/100) ? "filled" : ""}/>)}</div><div className="stat-list">{states.map((s,i)=><div key={s}><span><i className={"dot "+s}/>{s}</span><b>{counts[i]}</b></div>)}</div><details className="score-help"><summary>How is readiness calculated?</summary><p>Confirmed findings ÷ all confirmed, unclear and missing findings × 100, rounded to the nearest percent.{result && " Current calculation: "+result.confirmed+" ÷ "+result.total+" × 100."}</p></details></BlurFade></div>}
       <p aria-live="polite" className="feedback">{notice}</p>{error && <BlurFade as="p" role="alert" className="warning" duration={.24} offset={3}>{error}</BlurFade>}{stale && <p className="warning">The request has changed. Analyse it again to replace the previous results and clarifications.</p>}
       {showResults && result && <BlurFade as="details" className="result-source" delay={.08}><summary>View original client request</summary><p>{result.documents.request}</p></BlurFade>}
-      {showResults && <section id="output" className="output"><BlurFade delay={.09}><div className="output-heading"><h2>Analysis workspace</h2><span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div>
+      {showResults && <section id="output" className="output"><BlurFade delay={.09}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
       <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=><button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)} className={tab===name ? "selected" : ""}><Icon/>{name}</button>)}</div>
       </BlurFade>
       <BlurFade key={tab} className="output-body" duration={.3} blur="5px" offset={4} direction="up">
@@ -305,7 +410,9 @@ export default function Workspace() {
           return <article className="finding version-card" key={v.id}>
             <div className="meta">
               <span className={"badge "+(isBaseline ? "Confirmed" : "Unclear")}>v{v.version}{isBaseline ? " · Baseline" : ""}</span>
+              <span className={"badge workflow-"+(v.approvalStatus || "Draft").toLowerCase().replace(/\s+/g,"-")}>{v.approvalStatus || "Draft"}</span>
               <span>{formatTimestamp(v.savedAt)}</span>
+              {v.approvedAt && <span>Approved {formatTimestamp(v.approvedAt)}</span>}
               <span>{v.result.score}% readiness · {v.result.confirmed}/{v.result.total} confirmed</span>
             </div>
             <h3>{v.request.trim().split(/\r?\n/)[0].slice(0,110)}{v.request.trim().length > 110 ? "…" : ""}</h3>
@@ -394,6 +501,70 @@ export default function Workspace() {
             {!comparison.changes.some(c=>changeFilter==="All" || c.changeType===changeFilter) && <p className="empty">No matching scope changes.</p>}
           </>}
         </>}
+      </> :
+      tab==="Client review" ? <>
+        <div className="review-disclosure" role="note">
+          <LockKeyhole aria-hidden="true"/>
+          <div>
+            <strong>Local session approval</strong>
+            <p>Approvals and revision feedback are saved locally in this browser. BriefReady does not host a remote client portal or generate shareable external review links.</p>
+          </div>
+        </div>
+        <div className="baseline-banner review-summary-bar">
+          <div>
+            <div className="meta">
+              <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>
+              {reviewSummary.isCurrentApproved && approvalRecord && <span>Approved Version {approvalRecord.version} · {formatTimestamp(approvalRecord.approvedAt)}</span>}
+            </div>
+            <span>{reviewSummary.approvedCount} approved · {reviewSummary.revisionCount} changes requested · {reviewSummary.pendingCount} pending · {reviewSummary.unresolvedClarifications} open clarifications</span>
+          </div>
+          <div className="version-actions">
+            {reviewSummary.status === "Draft" && <button type="button" className="secondary" disabled={busy || stale} onClick={()=>{setReviewStarted(true);setNotice("Review started. Status is now In Review.");}}>Start review</button>}
+            {reviewSummary.pendingCount > 0 && <button type="button" className="secondary" disabled={busy || stale} onClick={approveAllPending}><CheckCheck/>Approve all pending</button>}
+            <button type="button" className="primary" disabled={busy || stale || !reviewSummary.canApprove || reviewSummary.isCurrentApproved} onClick={handleApproveBrief}><ShieldCheck/>{reviewSummary.isCurrentApproved ? "Approved" : "Approve brief"}</button>
+          </div>
+        </div>
+        {reviewSummary.reapprovalRequired && approvalRecord && <p className="warning" role="status"><AlertTriangle aria-hidden="true"/> Requirements or brief content changed after Version {approvalRecord.version} was approved. Review the changes and re-approve.</p>}
+        {!reviewSummary.canApprove && <div className="warning review-blockers" role="status">
+          <p><XCircle aria-hidden="true"/> Final approval is blocked until the following items are resolved:</p>
+          <ul>{reviewSummary.blockers.map(b=><li key={b}>{b}</li>)}</ul>
+        </div>}
+        {result.questions.length > 0 && <section className="review-section" aria-label="Pending client clarifications">
+          <h3>Pending client clarifications ({result.questions.length})</h3>
+          {result.questions.map(f=><form className="finding" key={"review-q-"+f.id} onSubmit={e=>{e.preventDefault();run([...answers,{target:f.id,text:drafts[f.id] || ""}],true,undefined,true);}}><div className="meta"><span className={"badge "+f.status}>{f.priority} priority</span>{f.status}</div><h4>{f.question}</h4><p>{f.relatedSources?.length ? f.reason : f.text}</p><Evidence item={f} result={result}/><label htmlFor={"review-answer-"+f.id}>Client clarification</label><textarea id={"review-answer-"+f.id} required maxLength={1000} disabled={busy || stale} value={drafts[f.id]||""} onChange={e=>setDrafts({...drafts,[f.id]:e.target.value})}/><button className="secondary" disabled={busy || stale || !drafts[f.id]?.trim()}><Check/>Apply clarification</button></form>)}
+        </section>}
+        <section className="review-section" aria-label="Item-level review">
+          <h3>Requirement sign-off ({reviewSummary.reviewableItems.length})</h3>
+          {reviewSummary.reviewableItems.map(f=>{
+            const rev = itemReviews[f.id];
+            const decision = rev?.decision ?? "pending";
+            const isRevisionOpen = openRevisionId === f.id;
+            return <article className="finding review-item" key={"rev-"+f.id}>
+              <div className="meta">
+                <span className={"badge "+f.status}>{f.status}</span>
+                <span className={"badge review-"+decision}>{decision === "approved" ? "Approved" : decision === "revision_requested" ? "Changes requested" : rev?.needsReapproval ? "Changed · Re-approval required" : "Pending review"}</span>
+                <span>{f.kind}</span>
+              </div>
+              <h3>{f.text}</h3>
+              <p>{f.reason}</p>
+              <Evidence item={f} result={result}/>
+              {decision === "revision_requested" && rev?.feedback && <div className="revision-note">
+                <strong>Revision feedback:</strong> {rev.feedback}
+                {rev.updatedAt && <small>Recorded {formatTimestamp(rev.updatedAt)}</small>}
+              </div>}
+              <div className="version-actions">
+                <button type="button" className={decision === "approved" ? "primary" : "secondary"} disabled={busy || stale || decision === "approved"} onClick={()=>setItemDecision(f,"approved")}><CheckCircle2/>{decision === "approved" ? "Approved" : "Approve item"}</button>
+                <button type="button" className="secondary" disabled={busy || stale} onClick={()=>{setOpenRevisionId(isRevisionOpen ? null : f.id);if (!isRevisionOpen && rev?.feedback) setRevisionDrafts(prev=>({...prev,[f.id]:rev.feedback}));}}><MessageSquareWarning/>{isRevisionOpen ? "Cancel revision" : "Request revision"}</button>
+                {decision === "revision_requested" && <button type="button" className="secondary" disabled={busy || stale} onClick={()=>setItemDecision(f,"pending")}><Check/>Mark revision resolved</button>}
+              </div>
+              {isRevisionOpen && <form className="revision-form" onSubmit={e=>{e.preventDefault();setItemDecision(f,"revision_requested",revisionDrafts[f.id] || "");}}>
+                <label htmlFor={"rev-feedback-"+f.id}>Revision feedback</label>
+                <textarea id={"rev-feedback-"+f.id} required maxLength={1000} disabled={busy} value={revisionDrafts[f.id] || ""} placeholder="Describe what needs to be changed or clarified for this requirement…" onChange={e=>setRevisionDrafts({...revisionDrafts,[f.id]:e.target.value})}/>
+                <button type="submit" className="primary" disabled={busy || !(revisionDrafts[f.id] || "").trim()}>Submit revision request</button>
+              </form>}
+            </article>;
+          })}
+        </section>
       </> :
       <>{result.questions.length>0 && <div className="tools-row"><h3>Client questions</h3><div><button onClick={copyQuestions}><Copy/>Copy questions</button></div></div>}{!result.questions.length && <div className="empty"><CheckCheck/><h3>All questions resolved</h3></div>}{result.questions.map(f=><form className="finding" key={f.id} onSubmit={e=>{e.preventDefault();run([...answers,{target:f.id,text:drafts[f.id] || ""}],true);}}><div className="meta"><span className={"badge "+f.status}>{f.priority} priority</span>{f.status}</div><h3>{f.question}</h3><p>{f.relatedSources?.length ? f.reason : f.text}</p><Evidence item={f} result={result}/><label htmlFor={"answer-"+f.id}>Client clarification</label><textarea id={"answer-"+f.id} required maxLength={1000} disabled={busy || stale} value={drafts[f.id]||""} onChange={e=>setDrafts({...drafts,[f.id]:e.target.value})}/><button className="secondary" disabled={busy || stale || !drafts[f.id]?.trim()}><Check/>Apply clarification</button></form>)}</>}
       </BlurFade></section>}

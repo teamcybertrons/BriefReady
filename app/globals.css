@@ -185,3 +185,28 @@ h3{font-weight:700;letter-spacing:-.025em}
 .badge.diff-Removed{background:#f7dce2;color:#742537}
 .badge.diff-Unchanged{background:var(--sub);color:var(--muted)}
 @media(max-width:760px){.diff-columns{grid-template-columns:1fr}}
+
+/* Round 3 Improvement 3: Client Review & Approval workflow */
+.heading-statuses{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.heading-statuses>span:last-child{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.review-disclosure{display:flex;align-items:flex-start;gap:12px;padding:13px 16px;margin-bottom:12px;border-radius:14px;border:1px solid var(--dash-line);background:var(--white-glass)}
+.review-disclosure svg{color:var(--accent);margin-top:2px}
+.review-disclosure strong{display:block;font-size:13px;margin-bottom:2px}
+.review-disclosure p{font-size:12px;color:var(--muted)}
+.review-summary-bar .version-actions{margin-top:0}
+.review-blockers{border-radius:12px}
+.review-blockers p{display:flex;align-items:center;gap:8px;font-weight:650;color:var(--ink)}
+.review-blockers ul{margin:6px 0 0;padding-left:22px;font-size:13px;color:var(--muted)}
+.review-section{margin-top:16px}
+.review-section>h3{margin-bottom:8px}
+.revision-note{margin-top:10px;padding:10px 12px;border-radius:10px;border-left:3px solid #ad8638;background:var(--sub);font-size:13px}
+.revision-note small{display:block;margin-top:4px;color:var(--muted);font-size:11px}
+.revision-form{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.revision-form textarea{margin-bottom:8px}
+.badge.workflow-draft{background:var(--sub);color:var(--muted)}
+.badge.workflow-in-review{background:#d7e7ff;color:#12387a}
+.badge.workflow-changes-requested{background:#f8e8c8;color:#634619}
+.badge.workflow-approved{background:#d5ecda;color:#27523b}
+.badge.review-pending{background:var(--sub);color:var(--muted)}
+.badge.review-approved{background:#d5ecda;color:#27523b}
+.badge.review-revision_requested{background:#f8e8c8;color:#634619}
