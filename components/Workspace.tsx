@@ -108,6 +108,8 @@ export default function Workspace() {
   const [reviewStarted,setReviewStarted] = useState(false);
   const [openRevisionId,setOpenRevisionId] = useState<string | null>(null);
   const [revisionDrafts,setRevisionDrafts] = useState<Record<string,string>>({});
+  const [savedFlash,setSavedFlash] = useState(false);
+  const savedFlashTimer = useRef<number | null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -275,6 +277,9 @@ export default function Workspace() {
     }
     setVersions(outcome.versions);
     setBaselineId(outcome.baselineId);
+    if (savedFlashTimer.current !== null) window.clearTimeout(savedFlashTimer.current);
+    setSavedFlash(true);
+    savedFlashTimer.current = window.setTimeout(()=>setSavedFlash(false), 2400);
     setNotice(
       outcome.baselineId === outcome.version.id
         ? `Saved Version ${outcome.version.version} as baseline.`
@@ -395,6 +400,7 @@ export default function Workspace() {
   const comparison: ScopeComparison | null = baselineVersion && result ? compareAnalyses(baselineVersion.result, result) : null;
   const unsaved = hasUnsavedChanges({ request, answers, brief, result, versions });
   const currentFingerprint = computeVersionFingerprint({ request, answers, brief });
+  const savedMatchingVersion = versions.find(v => v.fingerprint === currentFingerprint) ?? null;
   const reviewSummary = getReviewSummary({ result, itemReviews, approvalRecord, currentFingerprint, reviewStarted });
   return <MotionConfig reducedMotion="user"><a className="skip" inert={busy} href={showResults ? "#output" : "#request"}>{showResults ? "Skip to results" : "Skip to request"}</a>
     <div className={"dashboard-frame without-rail "+(showResults ? "result-view" : "input-view")} inert={busy} aria-busy={busy}>
@@ -406,7 +412,7 @@ export default function Workspace() {
           <AnimatedThemeToggler theme={dark ? "dark" : "light"} onThemeChange={setTheme}/>
         </BlurFade></header>
         <main className="shell" aria-label={showResults ? "Analysis results" : "Brief workspace"}>
-          {showResults ? <BlurFade as="section" key="results-hero" className="hero result-hero" duration={.48}><div className="hero-text"><div className="section-eyebrow">BriefReady / Results</div><h1 ref={headingRef} tabIndex={-1}>Analysis results<span>.</span></h1><p>Review what’s confirmed, resolve open questions, and finish your project brief.</p></div><div className="hero-actions"><Link href="/#request" className="hero-secondary"><ArrowRight className="back-icon"/>Back to request</Link>{result && <OriginButton disabled={busy || stale} onClick={()=>saveVersion(!baselineVersion)}>{baselineVersion ? <Bookmark/> : <BookmarkCheck/>}{baselineVersion ? "Save version" : "Save as baseline"}</OriginButton>}{result && <OriginButton onClick={()=>{setTab("Project brief");document.getElementById("output")?.scrollIntoView({block:"start"});}}><FilePenLine/>Open project brief</OriginButton>}</div></BlurFade> : <BlurFade as="section" key="request-hero" className="hero"><div className="hero-text"><div className="section-eyebrow">CodeEncoders / Round 3</div><h1>Brief workspace<span>.</span></h1><p>Turn a client request into a clear, evidence-backed project brief.</p></div>{result && <div className="hero-actions"><Link className="hero-secondary" href="/results"><ClipboardList/>View last analysis</Link></div>}</BlurFade>}
+          {showResults ? <BlurFade as="section" key="results-hero" className="hero result-hero" duration={.48}><div className="hero-text"><div className="section-eyebrow">BriefReady / Results</div><h1 ref={headingRef} tabIndex={-1}>Analysis results<span>.</span></h1><p>Review what’s confirmed, resolve open questions, and finish your project brief.</p></div><div className="hero-actions"><Link href="/#request" className="hero-secondary"><ArrowRight className="back-icon"/>Back to request</Link>{result && <OriginButton disabled={busy || stale} onClick={()=>saveVersion(!baselineVersion)}>{savedFlash ? <CheckCheck/> : savedMatchingVersion ? <CheckCircle2/> : baselineVersion ? <Bookmark/> : <BookmarkCheck/>}{savedFlash ? "Saved!" : savedMatchingVersion ? `Saved (v${savedMatchingVersion.version})` : baselineVersion ? "Save version" : "Save as baseline"}</OriginButton>}{result && <OriginButton onClick={()=>{setTab("Project brief");document.getElementById("output")?.scrollIntoView({block:"start"});}}><FilePenLine/>Open project brief</OriginButton>}</div></BlurFade> : <BlurFade as="section" key="request-hero" className="hero"><div className="hero-text"><div className="section-eyebrow">CodeEncoders / Round 3</div><h1>Brief workspace<span>.</span></h1><p>Turn a client request into a clear, evidence-backed project brief.</p></div>{result && <div className="hero-actions"><Link className="hero-secondary" href="/results"><ClipboardList/>View last analysis</Link></div>}</BlurFade>}
           {showResults && result && <BlurFade delay={.05}>
             <StatsBento
               score={result.score}
@@ -448,7 +454,7 @@ export default function Workspace() {
           <details className="score-help !mt-0 !border-t-0 !pt-0"><summary>How is readiness calculated?</summary><p>Confirmed findings ÷ all confirmed, unclear and missing findings × 100, rounded to the nearest percent.{result && " Current calculation: "+result.confirmed+" ÷ "+result.total+" × 100."}</p></details>
         </div>
       </BlurFade></div>}
-      <p aria-live="polite" className="feedback">{notice}</p>{error && <BlurFade as="p" role="alert" className="warning" duration={.24} offset={3}>{error}</BlurFade>}{stale && <p className="warning">The request has changed. Analyse it again to replace the previous results and clarifications.</p>}
+      <AnimatePresence>{notice && <motion.p key={notice} aria-live="polite" className="feedback feedback-toast" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-6}} transition={{duration:.2}}><CheckCircle2 aria-hidden="true"/>{notice}</motion.p>}</AnimatePresence>{!notice && <p aria-live="polite" className="feedback"/>}{error && <BlurFade as="p" role="alert" className="warning" duration={.24} offset={3}>{error}</BlurFade>}{stale && <p className="warning">The request has changed. Analyse it again to replace the previous results and clarifications.</p>}
       {showResults && result && <BlurFade as="details" className="result-source" delay={.28}><summary>View original client request</summary><p>{result.documents.request}</p></BlurFade>}
       {showResults && <section id="output" className="output"><BlurFade delay={.32}><div className="output-heading"><h2>Analysis workspace</h2><div className="heading-statuses">{result && <span className={"badge workflow-"+reviewSummary.status.toLowerCase().replace(/\s+/g,"-")}>{reviewSummary.status}</span>}<span><span className={"dot "+(result ? "Confirmed" : "idle")}/>{result ? stale ? "Previous analysis" : "Analysed" : "Awaiting input"}</span></div></div>
       <div className="tabbar" role="group" aria-label="Analysis views">{tabs.map(({name,icon:Icon})=>{const activeTab = tab===name; return <button key={name} aria-pressed={activeTab} onClick={()=>setTab(name)} className={activeTab ? "selected" : ""}>{activeTab && <motion.span layoutId="active-workspace-tab" className="tab-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="tab-label"><Icon/>{name}</span></button>;})}</div>
