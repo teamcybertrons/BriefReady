@@ -615,3 +615,162 @@ test("unrelated milestones, date ranges, and normal weekly schedules are not dea
     assert.ok(!r.questions.some(f=>/^Which (?:delivery deadline|launch date)/.test(f.question)),request);
   }
 });
+
+function confirmedScope(result) {
+  const scope = result.checklist.map(f => f.text);
+  const section = result.brief.split("## Confirmed deliverables\n")[1].split("\n\n")[0];
+  assert.equal(section, scope.length ? scope.map(text => "- " + text).join("\n") : "None identified.");
+  assert.deepEqual(result.checklist, result.findings.filter(f => f.kind === "Deliverable" && f.status === "Confirmed"));
+  return scope;
+}
+
+test("shared conditions, questions and negation govern coordinated instructions", () => {
+  for (const request of [
+    "If finance approves, build a dashboard and add maps.",
+    "Maybe build a dashboard and enable exports.",
+    "Build a dashboard and add maps?",
+    "Do not build a dashboard and add maps.",
+    "Build a dashboard pending approval.",
+    "Build a dashboard only after legal approval."
+  ]) {
+    const result = analyse({request});
+    assert.deepEqual(confirmedScope(result), [], request);
+    assert.equal(result.findings.filter(f => f.source).length, 1, request);
+    assert.equal(result.findings[0].status, request.startsWith("Do not") ? "Confirmed" : "Unclear");
+  }
+});
+
+test("completed cancellations withdraw earlier scope and preserve the decision trail", () => {
+  for (const decision of ["We cancelled maps.", "The maps were canceled.", "Maps are no longer required."]) {
+    const request = "Build a directory. Add maps. " + decision;
+    const result = analyse({request});
+    assert.deepEqual(confirmedScope(result), ["Build a directory."], request);
+    const removal = result.findings.find(f => f.text === decision);
+    assert.equal(removal.kind, "Exclusion");
+    assert.equal(removal.status, "Confirmed");
+    assert.deepEqual(removal.relatedSources.map(s => request.slice(s.start, s.end)), ["Add maps."]);
+  }
+  const result = analyse({request: "Maybe add maps. Cancel maps."});
+  assert.deepEqual(confirmedScope(result), []);
+  assert.ok(!result.questions.some(f => f.source));
+  assert.ok(result.findings.find(f => f.kind === "Exclusion").relatedSources.length);
+});
+
+test("a proposed exclusion keeps the decision open with both quotes", () => {
+  const request = "Add maps. Maybe no maps.";
+  const result = analyse({request});
+  assert.deepEqual(confirmedScope(result), []);
+  const questions = result.questions.filter(f => f.source);
+  assert.equal(questions.length, 1);
+  assert.match(questions[0].question, /included or excluded/i);
+  assert.deepEqual(questions[0].relatedSources.map(s => request.slice(s.start, s.end)), ["Maybe no maps."]);
+});
+
+test("answering a scope conflict preserves independent scope and retires both sides of the dispute", () => {
+  const request = "Build a website with a map. No map.";
+  const original = analyse({request});
+  assert.deepEqual(confirmedScope(original), ["Build a website"]);
+  assert.ok(original.findings.filter(f => f.source && /map/.test(f.text)).every(f => f.status === "Unclear"));
+  const target = original.questions.find(f => /included or excluded/.test(f.question)).id;
+  assert.throws(() => analyse({request, answers: [{target, text: "Build a calendar."}]}),
+    /name the disputed requirement/i);
+  for (const text of ["Include a map.", "Exclude the map."]) {
+    const result = analyse({request, answers: [{target, text}]});
+    assert.deepEqual(confirmedScope(result), text.startsWith("Include") ? ["Build a website", text] : ["Build a website"]);
+    assert.ok(!result.questions.some(f => f.source));
+    const selected = result.findings.find(f => f.text === text);
+    assert.equal(selected.status, "Confirmed");
+    assert.equal(result.documents[selected.source.document].slice(selected.source.start, selected.source.end), text);
+    assert.deepEqual(selected.relatedSources.map(s => request.slice(s.start, s.end)), ["a map", "No map."]);
+  }
+});
+
+test("scope replacements respect optional and firm headings and repeated source wording", () => {
+  const request = "Deliverables:\r\n- Add maps.\r\n- Replace maps with offline maps.";
+  const result = analyse({request});
+  assert.deepEqual(confirmedScope(result), ["Add offline maps"]);
+  const replacement = result.checklist[0];
+  assert.equal(request.slice(replacement.source.start, replacement.source.end), "offline maps");
+  const optional = analyse({request: "Optional features:\r\n- Replace maps with a chart."});
+  assert.deepEqual(confirmedScope(optional), []);
+  assert.equal(optional.findings[0].status, "Unclear");
+  const repeated = "Use a map instead of a map overlay.";
+  const removal = analyse({request: repeated}).findings.find(f => f.kind === "Exclusion");
+  assert.equal(repeated.slice(removal.source.start, removal.source.end), "a map overlay");
+  assert.equal(analyse({request: repeated}).checklist[0].source.start, repeated.indexOf("a map"));
+});
+
+test("blank CRLF lines close list headings before subsequent context", () => {
+  const request = "Deliverables:\r\n- Map view.\r\n\r\nOur previous project was a directory.";
+  const result = analyse({request});
+  assert.deepEqual(confirmedScope(result), ["Map view."]);
+  assert.equal(result.questions.find(f => f.source).text, "Our previous project was a directory.");
+});
+
+test("planning clarifications keep their subject through an uncertain reply", () => {
+  const request = "Build a directory.";
+  const answers = [{target: "gap-audience", text: "Still undecided."}];
+  const pending = analyse({request, answers});
+  const open = pending.questions.find(f => f.text === answers[0].text);
+  assert.equal(open.question, "Who will use the finished work?");
+  const result = analyse({request, answers: [...answers, {target: open.id, text: "Museum staff."}]});
+  assert.equal(result.findings.find(f => f.text === "Museum staff.").status, "Confirmed");
+  assert.ok(!result.questions.some(f => f.source || f.id === "gap-audience"));
+  assert.deepEqual(result.findings.filter(f => f.status === "Missing").map(f => [f.id, f.source]), [
+    ["gap-timing", null], ["gap-acceptance", null]
+  ]);
+});
+
+test("date replies must answer an open question with a positive decision", () => {
+  const request = "Launch date: June 4. Launch date: June 9.";
+  const result = analyse({request});
+  const second = result.findings.find(f => f.text === "Launch date: June 9.");
+  assert.throws(() => analyse({request, answers: [{target: second.id, text: "June 4."}]}), InputError);
+  assert.throws(() => analyse({request, answers: [{target: result.questions[0].id, text: "Do not launch by June 4."}]}), InputError);
+});
+
+test("later decisions about an existing feature affect only the referenced scope", () => {
+  for (const [change, pending] of [
+    ["If legal approves, remove maps.", true], ["Maps are optional.", true],
+    ["We need to decide whether to keep maps.", true], ["Cancel that.", false],
+    ["Maps are not needed anymore.", false]
+  ]) {
+    const request = "Build a directory. Add maps. " + change;
+    const result = analyse({request});
+    assert.deepEqual(confirmedScope(result), ["Build a directory."], change);
+    assert.equal(result.questions.filter(f => f.source).length, Number(pending), change);
+  }
+  const result = analyse({request:"Add maps. Remove maps and add charts if approved."});
+  assert.deepEqual(confirmedScope(result), []);
+  assert.ok(result.questions.some(f => /included or excluded/.test(f.question)));
+});
+
+test("a date attached to a deliverable participates in deadline reconciliation", () => {
+  const request = "Build a website by Friday. Deadline: Monday.";
+  const result = analyse({request});
+  assert.deepEqual(confirmedScope(result), ["Build a website"]);
+  const question = result.questions.find(f => /Which delivery deadline/.test(f.question));
+  assert.equal(request.slice(question.source.start, question.source.end), "by Friday.");
+  assert.deepEqual(question.relatedSources.map(s => request.slice(s.start,s.end)), ["Deadline: Monday."]);
+});
+
+test("incompatible quantities for the same stated scope need one evidence-linked decision", () => {
+  for (const [first, second, question, answer] of [
+    ["Build a five-page website.", "Build a ten-page website.", /page count/, "Build a six-page website."],
+    ["Budget: 500 USD.", "Budget: 800 USD.", /budget/, "Budget: 600 USD."]
+  ]) {
+    const request = first + " " + second;
+    const result = analyse({request});
+    assert.deepEqual(confirmedScope(result), []);
+    const issue = result.questions.find(f => question.test(f.question));
+    assert.equal(request.slice(issue.source.start, issue.source.end), first);
+    assert.deepEqual(issue.relatedSources.map(s => request.slice(s.start,s.end)), [second]);
+    assert.ok(result.findings.filter(f => f.source).every(f => f.status === "Unclear"));
+    assert.throws(() => analyse({request, answers:[{target:issue.id,text:"Possibly."}]}), InputError);
+    const fixed = analyse({request, answers:[{target:issue.id,text:answer}]});
+    assert.deepEqual(fixed.findings.filter(f => f.status==="Confirmed").map(f=>f.text), [answer]);
+    assert.equal(fixed.findings.find(f=>f.text===answer).relatedSources.length, 2);
+  }
+  assert.equal(analyse({request:"Build a five-page website. Build a 5-page website."}).checklist.length, 2);
+  assert.equal(analyse({request:"Build a five-page public website. Build a ten-page staff website."}).checklist.length, 2);
+});
