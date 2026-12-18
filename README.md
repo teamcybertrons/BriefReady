@@ -51,7 +51,7 @@ The server processes requests without an application database and returns `no-st
 
 ## Verification
 
-- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **76 / 76 passed**.
+- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **78 / 78 passed**.
 - `node scripts/run-eval.mjs` evaluates an independent 32-message labelled dataset ([tests/eval-dataset.json](tests/eval-dataset.json)): **31 / 32 passed (96.9%)** — 1 genuine miss (`eval-07`: `"Design review: Friday. Launch date is Monday."`, where `"Design review:"` matched the leading `design` delivery verb instead of a milestone constraint).
 - `npm run typecheck` checks TypeScript types with zero errors.
 - `npm run build` creates the production bundle cleanly.
@@ -63,7 +63,7 @@ The server processes requests without an application database and returns `no-st
 | --- | --- | --- |
 | Product completeness | 25 | Full request → analysis → clarification → editable brief → checklist → Markdown/print PDF → versioning → client review workflow + guided 7-step interactive demo. |
 | Three promised improvements | 20 | Evidence-linked conflict/clarification engine, scope change & version tracking (`lib/versions.mjs`), and client review & approval workflow (`lib/review.mjs`). |
-| Reliability | 20 | 76/76 automated tests, 31/32 independent eval dataset, `fullBusy` overlay lock fix, natural budget/deadline parsing, dependent-constraint flagging, and strict approval gating. |
+| Reliability | 20 | 78/78 automated tests, 31/32 independent eval dataset, `fullBusy` overlay lock fix, natural budget/deadline parsing, dependent-constraint flagging (including payment/checkout and auth/login), and strict approval gating. |
 | Usability and real-world fit | 20 | Responsive layout, `Escape` and `aria-current="step"` support in demo modal, `Next:` workflow guidance, reduced-motion respect, print CSS, local sound toggle, honest local-only disclosure. |
 | Documentation and roadmap | 15 | Updated `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/CREDITS.md`, `THIRD_PARTY_NOTICES.md`, known limitations, and prioritized roadmap. |
 

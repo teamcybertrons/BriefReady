@@ -279,3 +279,55 @@ test("Audit-5: overall Approve brief cannot bypass pending re-approval", () => {
   });
   assert.equal(attempt.ok, false);
 });
+
+test("Scope-Dep-1: removing Stripe payments flags test checkout and payment acceptance criteria for alternative payment clarification", () => {
+  const orig = analyse({
+    request: "Include Stripe payments. Include a product catalog. Target audience is shoppers. Launch date is May 1. Acceptance criteria: Complete a test checkout and payment."
+  });
+  const upd = analyse({ request: "Remove Stripe payments." });
+  const merged = mergeIncrementalUpdate(orig, upd);
+
+  assert.equal(merged.checklist.some(f => /stripe payments/i.test(f.text)), false);
+  assert.ok(merged.checklist.some(f => /product catalog/i.test(f.text)));
+  const dep = merged.findings.find(f => /test checkout and payment/i.test(f.text));
+  assert.ok(dep, "Dependent acceptance criteria must not be silently removed");
+  assert.equal(dep.status, "Unclear");
+  assert.match(dep.question || "", /alternative payment method/i);
+
+  const revState = reconcileItemReviews(merged.findings, {}).itemReviews;
+  const summary = getReviewSummary({
+    result: merged,
+    itemReviews: revState,
+    approvalRecord: null,
+    currentFingerprint: computeVersionFingerprint({ request: merged.documents.request, answers: [], brief: merged.brief })
+  });
+  assert.equal(summary.canApprove, false, "Final approval must be blocked while dependent payment criteria is Unclear");
+
+  // Answering the dependent clarification question must resolve cleanly without error.
+  const resolved = analyse({
+    request: merged.documents.request,
+    answers: [{ target: dep.id, text: "Acceptance criteria: Complete a test Razorpay checkout and payment." }]
+  });
+  assert.ok(resolved.findings.some(f => f.status === "Confirmed" && /razorpay checkout/i.test(f.text)));
+  assert.equal(resolved.findings.some(f => f.status === "Unclear" && /test checkout and payment/i.test(f.text)), false);
+});
+
+test("Scope-Dep-2: single-pass analyse and non-payment dependency (auth/login) flag dependent acceptance criteria", () => {
+  const singlePass = analyse({
+    request: "Include Stripe payments. Acceptance criteria: Complete a test checkout and payment. Remove Stripe payments."
+  });
+  const depSingle = singlePass.findings.find(f => /test checkout and payment/i.test(f.text));
+  assert.ok(depSingle);
+  assert.equal(depSingle.status, "Unclear");
+  assert.match(depSingle.question || "", /alternative payment method/i);
+
+  const authOrig = analyse({
+    request: "Include user authentication. Include a product catalog. Acceptance criteria: Verify login and password reset."
+  });
+  const authMerged = mergeIncrementalUpdate(authOrig, analyse({ request: "Remove user authentication." }));
+  assert.ok(authMerged.checklist.some(f => /product catalog/i.test(f.text)));
+  const authDep = authMerged.findings.find(f => /login and password reset/i.test(f.text));
+  assert.ok(authDep);
+  assert.equal(authDep.status, "Unclear");
+  assert.ok(authDep.question);
+});
