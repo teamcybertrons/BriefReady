@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyse, compareAnalyses, mergeIncrementalUpdate } from "../lib/engine.mjs";
-import { applyItemDecision, approveBrief, getReviewSummary, reconcileItemReviews } from "../lib/review.mjs";
+import { applyItemDecision, approveAllPendingReviews, approveBrief, getReviewSummary, reconcileItemReviews } from "../lib/review.mjs";
 import { computeVersionFingerprint, createVersion, parseVersionStore } from "../lib/versions.mjs";
 
 test("P0-1: contradictory budgets (INR prefix, symbols, Indian commas, mixed currencies) block approval until resolved", () => {
@@ -394,4 +394,137 @@ test("Scope-Dep-3: resolving dependent payment clarification with cash on delive
   // Baseline history remains intact.
   assert.equal(versions.length, 1);
   assert.equal(versions[0].approvalStatus, "Approved");
+});
+
+test("Audit-P0-1: resolved budget and deadline conflicts do not reappear after partial scope update and dependent clarification", () => {
+  const raw =
+    "Budget is INR 20,000. Budget is INR 40,000. Launch Friday or Monday. " +
+    "Include product catalog, shopping cart, Stripe payments and an admin dashboard. " +
+    "Target audience is shoppers. Acceptance criteria: Complete a test checkout and payment.";
+  const initial = analyse({ request: raw });
+  const budgetQ = initial.questions.find(q => /budget/i.test(q.question));
+  const deadlineQ = initial.questions.find(q => /launch|date|deadline/i.test(q.question));
+  assert.ok(budgetQ && deadlineQ);
+
+  const resolvedBaseline = analyse({
+    request: raw,
+    answers: [
+      { target: budgetQ.id, text: "The final total budget is INR 40,000." },
+      { target: deadlineQ.id, text: "Monday" }
+    ]
+  });
+  assert.equal(resolvedBaseline.questions.length, 0);
+
+  const partial = mergeIncrementalUpdate(resolvedBaseline, analyse({ request: "Remove Stripe payments." }));
+  const depQ = partial.questions.find(q => /alternative payment method/i.test(q.question));
+  assert.ok(depQ);
+
+  const finalState = analyse({
+    request: partial.documents.request,
+    answers: [{ target: depQ.id, text: "Cash on delivery" }]
+  });
+  assert.equal(finalState.questions.length, 0, "Previously resolved budget/deadline conflicts must not reappear");
+  assert.ok(finalState.findings.some(f => f.status === "Confirmed" && /40,000/.test(f.text)));
+  assert.ok(finalState.findings.some(f => f.status === "Confirmed" && /monday/i.test(f.text)));
+  assert.ok(finalState.checklist.some(f => /product catalog/i.test(f.text)));
+  assert.ok(finalState.checklist.some(f => /shopping cart/i.test(f.text)));
+  assert.ok(finalState.checklist.some(f => /admin dashboard/i.test(f.text)));
+  assert.equal(finalState.checklist.some(f => /stripe/i.test(f.text)), false);
+  assert.ok(finalState.findings.some(f => f.status === "Confirmed" && /cash on delivery/i.test(f.text)));
+});
+
+test("Audit-P0-2: comparing identical compound + individual duplicate analysis produces zero additions, modifications, or removals", () => {
+  const req = "Include product catalog, shopping cart, Stripe payments and an admin dashboard. Include product catalog.";
+  const a = analyse({ request: req });
+  const b = analyse({ request: req });
+  const diff = compareAnalyses(a, b);
+  assert.equal(diff.counts.Added, 0);
+  assert.equal(diff.counts.Modified, 0);
+  assert.equal(diff.counts.Removed, 0);
+  assert.equal(diff.counts.Unchanged, 4);
+});
+
+test("Audit-P0-3: manual brief edits out of sync with structured requirements block approval", () => {
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const res = analyse({ request: req });
+  let reviews = reconcileItemReviews(res.findings, {}).itemReviews;
+  reviews = approveAllPendingReviews({ reviewableItems: res.findings.filter(f => f.kind !== "Gap"), itemReviews: reviews }).itemReviews;
+
+  const tamperedBrief = res.brief.replace(/8-page/gi, "99-page");
+  const summary = getReviewSummary({
+    result: res,
+    itemReviews: reviews,
+    approvalRecord: null,
+    currentFingerprint: computeVersionFingerprint({ request: req, answers: [], brief: tamperedBrief }),
+    reviewStarted: true,
+    brief: tamperedBrief
+  });
+  assert.equal(summary.hasManualBriefDrift, true);
+  assert.equal(summary.canApprove, false);
+
+  const attempt = approveBrief({
+    versions: [],
+    baselineId: null,
+    request: req,
+    answers: [],
+    result: res,
+    brief: tamperedBrief,
+    checked: [],
+    itemReviews: reviews,
+    approvalRecord: null
+  });
+  assert.equal(attempt.ok, false);
+});
+
+test("Audit-P0-4: revision_requested cannot be approved directly or via bulk approve, and requires edit or explicit withdrawal", () => {
+  const req = "Build a 5-page website. Target audience is shoppers. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
+  const res = analyse({ request: req });
+  const item = res.findings.find(f => f.kind === "Deliverable");
+  const rev = applyItemDecision({
+    itemReviews: reconcileItemReviews(res.findings, {}).itemReviews,
+    finding: item,
+    decision: "revision_requested",
+    feedback: "Clarify responsive breakpoints."
+  });
+  assert.equal(rev.ok, true);
+
+  // Direct approval must be rejected
+  const directApprove = applyItemDecision({
+    itemReviews: rev.itemReviews,
+    finding: item,
+    decision: "approved"
+  });
+  assert.equal(directApprove.ok, false);
+
+  // Resolving without wording change or withdrawal reason must be rejected
+  const emptyResolve = applyItemDecision({
+    itemReviews: rev.itemReviews,
+    finding: item,
+    decision: "pending"
+  });
+  assert.equal(emptyResolve.ok, false);
+
+  // Bulk approve must skip revision_requested
+  const bulk = approveAllPendingReviews({
+    reviewableItems: res.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: rev.itemReviews
+  });
+  assert.equal(bulk.itemReviews[item.id].decision, "revision_requested");
+
+  // Explicit withdrawal records reason and forces needsReapproval
+  const withdrawn = applyItemDecision({
+    itemReviews: rev.itemReviews,
+    finding: item,
+    decision: "pending",
+    withdrawalReason: "Client confirmed standard breakpoints are fine."
+  });
+  assert.equal(withdrawn.ok, true);
+  assert.equal(withdrawn.itemReviews[item.id].decision, "pending");
+  assert.equal(withdrawn.itemReviews[item.id].needsReapproval, true);
+  assert.match(withdrawn.itemReviews[item.id].feedback, /^Withdrawn:/);
+});
+
+test("Audit-P1: natural audience description 'for retail customers' is recognised without an audience gap", () => {
+  const res = analyse({ request: "Build an ecommerce website for retail customers." });
+  assert.equal(res.questions.some(q => q.id === "gap-audience"), false);
 });

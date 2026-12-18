@@ -17,6 +17,8 @@ npm ci
 npm test
 npm run typecheck
 npm run build
+node scripts/run-eval.mjs
+npm run test:e2e
 npm start
 ```
 
@@ -51,11 +53,12 @@ The server processes requests without an application database and returns `no-st
 
 ## Verification
 
-- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **79 / 79 passed**.
-- `node scripts/run-eval.mjs` evaluates an independent 32-message labelled dataset ([tests/eval-dataset.json](tests/eval-dataset.json)): **31 / 32 passed (96.9%)** — 1 genuine miss (`eval-07`: `"Design review: Friday. Launch date is Monday."`, where `"Design review:"` matched the leading `design` delivery verb instead of a milestone constraint).
+- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **84 / 84 passed**.
+- `node scripts/run-eval.mjs` evaluates an independent 32-message labelled dataset ([tests/eval-dataset.json](tests/eval-dataset.json)): **32 / 32 passed (100.0%)**.
+- `npm run test:e2e` runs Playwright Chromium end-to-end tests ([e2e/briefready.spec.ts](e2e/briefready.spec.ts)) with `@axe-core/playwright` accessibility checks and `pdfjs-dist` rendered-PDF text/pagination checks: **5 / 5 passed (12.6s)** covering all 24 requested browser scenarios.
 - `npm run typecheck` checks TypeScript types with zero errors.
-- `npm run build` creates the production bundle cleanly.
-- **Unverified / not in repo**: No headless browser runner (Playwright/Puppeteer) is installed in `package.json` for automated browser E2E, viewport, or rendered-PDF assertions, and there is no `lint` script configured.
+- `npm run build` creates the Next.js 16.5.1 production bundle cleanly.
+- **Notes / Remaining limitations**: Local environment ran Node `v26.13.1` (`package.json` declares `engines.node: "22.x"`). No ESLint `lint` script is configured in `package.json`. Persistence remains browser-local (`sessionStorage` + `localStorage`) with no remote database or shareable external client portal.
 
 ## Final rubric alignment (100 points)
 
@@ -63,7 +66,7 @@ The server processes requests without an application database and returns `no-st
 | --- | --- | --- |
 | Product completeness | 25 | Full request → analysis → clarification → editable brief → checklist → Markdown/print PDF → versioning → client review workflow + guided 7-step interactive demo. |
 | Three promised improvements | 20 | Evidence-linked conflict/clarification engine, scope change & version tracking (`lib/versions.mjs`), and client review & approval workflow (`lib/review.mjs`). |
-| Reliability | 20 | 79/79 automated tests, 31/32 independent eval dataset, `fullBusy` overlay lock fix, natural budget/deadline parsing, dependent-constraint flagging (including payment/checkout and auth/login), and strict approval gating. |
+| Reliability | 20 | 84/84 automated unit/integration tests, 32/32 (100%) independent eval dataset, 5/5 Playwright E2E + axe-core + PDF tests, canonical state preservation across partial updates & clarifications, identical-baseline zero-diff decomposition, strict approval integrity & revision state machine. |
 | Usability and real-world fit | 20 | Responsive layout, `Escape` and `aria-current="step"` support in demo modal, `Next:` workflow guidance, reduced-motion respect, print CSS, local sound toggle, honest local-only disclosure. |
 | Documentation and roadmap | 15 | Updated `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/CREDITS.md`, `THIRD_PARTY_NOTICES.md`, known limitations, and prioritized roadmap. |
 

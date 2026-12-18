@@ -249,11 +249,12 @@ test("resolving a revision request returns item to pending review, requires fres
   assert.equal(revReq.ok, true);
   assert.equal(revReq.approvalRecord, null);
 
-  // 3. Resolve revision request -> returns item to Pending Review with needsReapproval=true; brief is NOT Approved
+  // 3. Withdraw/resolve revision request with explicit reason -> returns item to Pending Review with needsReapproval=true; brief is NOT Approved
   const resolved = applyItemDecision({
     itemReviews: revReq.itemReviews,
     finding: target,
     decision: "pending",
+    withdrawalReason: "Confirmed page count with client",
     approvalRecord: revReq.approvalRecord,
     now: () => "2026-12-18T10:06:00.000Z"
   });

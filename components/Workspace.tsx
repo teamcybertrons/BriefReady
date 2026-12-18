@@ -11,13 +11,13 @@ import { OriginButton } from "./ui/origin-button";
 import { StatsBento } from "./ui/stats-bento";
 import { InteractiveDemoModal } from "./InteractiveDemoModal";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
-import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, Play, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, Play, RefreshCw, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
 import { SOUND_STORAGE_KEY, playSound } from "../lib/sounds";
 import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
 import { VERSIONS_STORAGE_KEY, computeVersionFingerprint, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 import type { BriefVersion } from "../lib/versions.mjs";
-import { REVIEW_STORAGE_KEY, applyItemDecision, approveBrief, findingSignature, getReviewSummary, parseReviewStore, reconcileItemReviews } from "../lib/review.mjs";
+import { REVIEW_STORAGE_KEY, applyItemDecision, approveAllPendingReviews, approveBrief, getReviewSummary, parseReviewStore, reconcileItemReviews } from "../lib/review.mjs";
 import type { ApprovalRecord, ItemReview } from "../lib/review.mjs";
 
 const states: State[] = ["Confirmed","Unclear","Missing"];
@@ -112,6 +112,8 @@ export default function Workspace() {
   const [revisionDrafts,setRevisionDrafts] = useState<Record<string,string>>({});
   const [editRevisionId,setEditRevisionId] = useState<string | null>(null);
   const [editRevisionDrafts,setEditRevisionDrafts] = useState<Record<string,string>>({});
+  const [withdrawRevisionId,setWithdrawRevisionId] = useState<string | null>(null);
+  const [withdrawDrafts,setWithdrawDrafts] = useState<Record<string,string>>({});
   const [demoOpen,setDemoOpen] = useState(false);
   const [savedFlash,setSavedFlash] = useState(false);
   const savedFlashTimer = useRef<number | null>(null);
@@ -244,6 +246,13 @@ export default function Workspace() {
       const data:Analysis = overrideRequest !== undefined && baselineVersion && resolvedMode === "partial"
         ? mergeIncrementalUpdate(baselineVersion.result, rawData)
         : rawData;
+      if (reply && result?.documents) {
+        for (const [k, v] of Object.entries(result.documents)) {
+          if ((k.startsWith("baseline-") || k.startsWith("update-")) && !(k in data.documents)) {
+            data.documents[k] = v;
+          }
+        }
+      }
       if (result && result.brief !== brief) setPrior(brief);
       if (!reply && (stale || overrideRequest !== undefined) && (!result || result.brief === brief)) setPrior("");
       if (overrideRequest !== undefined) setRequest(data.documents.request);
@@ -377,12 +386,60 @@ export default function Workspace() {
     setError("");
     setNotice(`Restored Version ${v.version} to the active workspace.`);
   }
-  function setItemDecision(finding: Finding, decision: "pending" | "approved" | "revision_requested", feedback = "") {
+  async function syncBriefEdits() {
+    if (active.current || !result) return;
+    const lines = brief
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l =>
+        l &&
+        !/^Project brief\b/i.test(l) &&
+        !/^Readiness:/i.test(l) &&
+        !/^(?:Confirmed deliverables|Project details|Out of scope|Open questions|Missing details)$/i.test(l)
+      )
+      .map(l => l.replace(/^-\s*/, "").replace(/\s*\(To be confirmed\)$/i, "").trim())
+      .filter(Boolean);
+    const syncedRequest = lines.join("\n");
+    if (syncedRequest.length < 3) {
+      setError("Edited brief has no valid requirements to synchronise.");
+      return;
+    }
+    active.current = true; setBusy(true); setError(""); setNotice("");
+    playSound("analyse", soundEnabled);
+    try {
+      const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:syncedRequest,answers:[]}),cache:"no-store"});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not synchronise edited brief.");
+      const nextData = payload as Analysis;
+      const reconciled = reconcileItemReviews(nextData.findings, itemReviews);
+      setRequest(syncedRequest);
+      setAnswers([]);
+      setResult(nextData);
+      setBrief(nextData.brief);
+      setPrior("");
+      setChecked([]);
+      setItemReviews(reconciled.itemReviews);
+      if (reconciled.changedApprovedIds.length > 0) setApprovalRecord(null);
+      playSound("success", soundEnabled);
+      setNotice(
+        reconciled.changedApprovedIds.length > 0
+          ? "Brief edits synchronised. Changed requirements require fresh approval."
+          : "Brief edits synchronised with structured requirements."
+      );
+    } catch (e) {
+      playSound("error", soundEnabled);
+      setError(e instanceof Error ? e.message : "Could not connect. Try again.");
+    } finally {
+      active.current = false; setBusy(false);
+    }
+  }
+  function setItemDecision(finding: Finding, decision: "pending" | "approved" | "revision_requested", feedback = "", withdrawalReason = "") {
     const outcome = applyItemDecision({
       itemReviews,
       finding,
       decision,
       feedback,
+      withdrawalReason,
       approvalRecord
     });
     if (!outcome.ok) {
@@ -400,29 +457,19 @@ export default function Workspace() {
     } else if (decision === "approved") {
       setNotice("Requirement approved.");
     } else {
-      setNotice("Revision resolved. Item returned to Pending Review and requires fresh approval.");
+      setWithdrawRevisionId(null);
+      setWithdrawDrafts(prev => ({ ...prev, [finding.id]: "" }));
+      setNotice("Revision withdrawn. Item returned to Pending Review and requires fresh approval.");
     }
   }
   function approveAllPending() {
     if (!result) return;
     setError("");
     setReviewStarted(true);
-    const now = new Date().toISOString();
-    setItemReviews(prev => {
-      const next = { ...prev };
-      for (const f of reviewSummary.reviewableItems) {
-        if (!next[f.id] || (next[f.id].decision === "pending" && !next[f.id].needsReapproval)) {
-          next[f.id] = {
-            decision: "approved",
-            feedback: "",
-            findingSignature: findingSignature(f),
-            needsReapproval: false,
-            updatedAt: now
-          };
-        }
-      }
-      return next;
-    });
+    setItemReviews(prev => approveAllPendingReviews({
+      reviewableItems: reviewSummary.reviewableItems,
+      itemReviews: prev
+    }).itemReviews);
     setNotice("All pending requirements approved.");
   }
   function handleApproveBrief() {
@@ -473,7 +520,7 @@ export default function Workspace() {
   const unsaved = hasUnsavedChanges({ request, answers, brief, result, versions });
   const currentFingerprint = computeVersionFingerprint({ request, answers, brief });
   const savedMatchingVersion = versions.find(v => v.fingerprint === currentFingerprint) ?? null;
-  const reviewSummary = getReviewSummary({ result, itemReviews, approvalRecord, currentFingerprint, reviewStarted });
+  const reviewSummary = getReviewSummary({ result, itemReviews, approvalRecord, currentFingerprint, reviewStarted, brief });
   return <MotionConfig reducedMotion="user"><a className="skip" inert={busy} href={showResults ? "#output" : "#request"}>{showResults ? "Skip to results" : "Skip to request"}</a>
     <div className={"dashboard-frame without-rail "+(showResults ? "result-view" : "input-view")} inert={busy} aria-busy={busy}>
 
@@ -598,7 +645,7 @@ export default function Workspace() {
       </> :
       !result ? <div className="empty"><span className="empty-icon"><ClipboardList/></span><h3>{tab === "Requirements" ? "Your requirements will appear here" : tab+" will appear here"}</h3><p>{hydrated ? "Analyse a client request to get started." : "Loading this session’s results…"}</p>{hydrated && <Link className="secondary" href="/#request">Go to client request</Link>}</div> :
       tab==="Requirements" ? <><div className="filters" aria-label="Filter requirements">{(["All",...states] as const).map(s=>{const activeFilter = s===filter; return <button key={s} aria-pressed={activeFilter} onClick={()=>{if (!activeFilter) playSound("click", soundEnabled); setFilter(s);}}>{activeFilter && <motion.span layoutId="req-filter-pill" className="filter-pill" transition={{type:"spring",stiffness:420,damping:34}} aria-hidden="true"/>}<span className="filter-label">{s}</span></button>;})}</div><AnimatePresence mode="wait" initial={false}><motion.div key={filter} initial={reducedMotion ? false : {opacity:0,y:6}} animate={{opacity:1,y:0}} exit={reducedMotion ? {opacity:0} : {opacity:0,y:-4}} transition={{duration:reducedMotion ? 0 : .18,ease:[.22,1,.36,1]}}>{result.findings.filter(f=>filter==="All" || f.status===filter).map((f,idx)=><PopItem key={f.id} index={idx} baseDelay={0.02}><article className="finding"><div className="meta"><span className={"badge "+f.status}>{f.status}</span>{f.kind}</div><h3>{f.text}</h3><p>{f.reason}</p><Evidence item={f} result={result}/></article></PopItem>)}{!result.findings.some(f=>filter==="All" || f.status===filter) && <p className="empty">No matching findings.</p>}</motion.div></AnimatePresence></> :
-      tab==="Project brief" ? <><div className="tools-row"><label htmlFor="brief">Editable project brief</label><div><OriginButton className="h-9 px-3.5 text-xs" onClick={copy}><Copy/>Copy</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={download}><ArrowDownToLine/>Export .md</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={()=>window.print()}><FileText/>Print / PDF</OriginButton></div></div><textarea id="brief" className="brief-editor" disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}/>{prior && <details><summary>Previous edited draft</summary><pre>{prior}</pre></details>}</> :
+      tab==="Project brief" ? <><div className="tools-row"><label htmlFor="brief">Editable project brief</label><div><OriginButton className="h-9 px-3.5 text-xs" onClick={copy}><Copy/>Copy</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={download}><ArrowDownToLine/>Export .md</OriginButton><OriginButton className="h-9 px-3.5 text-xs" onClick={()=>window.print()}><FileText/>Print / PDF</OriginButton></div></div>{reviewSummary.hasManualBriefDrift && <div className="review-banner" role="alert"><strong>Unsynchronised manual brief edits:</strong> Structured requirements remain the source of truth. Sync your edits or reset before approving.<div className="version-actions"><OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={syncBriefEdits}><RefreshCw/>Sync &amp; re-analyse edits</OriginButton><OriginButton className="h-9 px-3.5 text-xs" disabled={busy} onClick={()=>setBrief(result.brief)}>Reset to structured brief</OriginButton></div></div>}<textarea id="brief" className="brief-editor" disabled={busy} value={brief} onChange={e=>setBrief(e.target.value)}/>{prior && <details><summary>Previous edited draft</summary><pre>{prior}</pre></details>}</> :
       tab==="Checklist" ? <><div className="tools-row"><h3>Confirmed deliverables</h3><span>{checked.length} / {result.checklist.length} complete</span></div>{result.checklist.map((f,idx)=><PopItem key={f.id} index={idx}><label className="check-row"><input type="checkbox" checked={checked.includes(f.id)} onChange={()=>setChecked(v=>v.includes(f.id) ? v.filter(id=>id!==f.id) : [...v,f.id])}/><span>{f.text}</span></label></PopItem>)}{!result.checklist.length && <p className="empty">No confirmed deliverables yet.</p>}</> :
       tab==="Scope changes" ? <>
         {!baselineVersion ? <div className="empty"><span className="empty-icon"><GitCompareArrows/></span><h3>No baseline version saved</h3><p>Save the current project brief as a baseline version, then compare updated client requirements against it.</p><OriginButton disabled={busy || stale} onClick={()=>saveVersion(true)}><BookmarkCheck/>Save current as baseline</OriginButton></div> :
@@ -709,10 +756,16 @@ export default function Workspace() {
                 {rev.updatedAt && <small>Recorded {formatTimestamp(rev.updatedAt)}</small>}
               </div>}
               <div className="version-actions">
-                <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale || decision === "approved"} onClick={()=>setItemDecision(f,"approved")}><CheckCircle2/>{decision === "approved" ? "Approved" : "Approve item"}</OriginButton>
+                <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale || decision === "approved" || decision === "revision_requested"} onClick={()=>setItemDecision(f,"approved")}><CheckCircle2/>{decision === "approved" ? "Approved" : "Approve item"}</OriginButton>
                 <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>{setOpenRevisionId(isRevisionOpen ? null : f.id);if (!isRevisionOpen && rev?.feedback) setRevisionDrafts(prev=>({...prev,[f.id]:rev.feedback}));}}><MessageSquareWarning/>{isRevisionOpen ? "Cancel revision" : "Request revision"}</OriginButton>
                 {decision === "revision_requested" && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>{setEditRevisionId(editRevisionId === f.id ? null : f.id);if (editRevisionId !== f.id) setEditRevisionDrafts(prev=>({...prev,[f.id]:prev[f.id] ?? f.text}));}}><FilePenLine/>{editRevisionId === f.id ? "Cancel edit" : "Edit & resolve revision"}</OriginButton>}
+                {decision === "revision_requested" && <OriginButton className="h-9 px-3.5 text-xs" disabled={busy || stale} onClick={()=>setWithdrawRevisionId(withdrawRevisionId === f.id ? null : f.id)}>{withdrawRevisionId === f.id ? "Cancel withdraw" : "Withdraw revision"}</OriginButton>}
               </div>
+              {withdrawRevisionId === f.id && <form className="revision-form" onSubmit={e=>{e.preventDefault();setItemDecision(f,"pending","",withdrawDrafts[f.id] || "");}}>
+                <label htmlFor={"rev-withdraw-"+f.id}>Reason for withdrawing revision request (returns item to Pending Review)</label>
+                <textarea id={"rev-withdraw-"+f.id} required maxLength={500} disabled={busy} value={withdrawDrafts[f.id] || ""} placeholder="Explain why this revision request is intentionally withdrawn…" onChange={e=>setWithdrawDrafts({...withdrawDrafts,[f.id]:e.target.value})}/>
+                <OriginButton type="submit" className="h-10 px-4 text-xs" disabled={busy || (withdrawDrafts[f.id] || "").trim().length < 3}>Record withdrawal &amp; return to Pending Review</OriginButton>
+              </form>}
               {editRevisionId === f.id && <form className="revision-form" onSubmit={e=>{e.preventDefault();resolveRevisionWithEdit(f,editRevisionDrafts[f.id] ?? f.text);}}>
                 <label htmlFor={"rev-edit-"+f.id}>Corrected requirement wording (reanalysed before returning to Pending Review)</label>
                 <textarea id={"rev-edit-"+f.id} required maxLength={1000} disabled={busy} value={editRevisionDrafts[f.id] ?? f.text} onChange={e=>setEditRevisionDrafts({...editRevisionDrafts,[f.id]:e.target.value})}/>

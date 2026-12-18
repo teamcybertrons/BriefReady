@@ -53,7 +53,13 @@ Limits are 192 KiB per encoded body, 16,000 UTF-16 units per request, 1,000 per 
 
 A partial client update merges with the baseline; omitted requirements are retained unless withdrawn or replaced. A complete revised brief is compared against the baseline as a replacement. The comparison distinguishes added, modified, removed and unchanged findings; tentative changes are not promoted to confirmed commitments.
 
-The approval lifecycle is Draft / In Review -> Changes Requested -> Pending Review -> In Review -> Approved. Final approval is gated on no open clarifications or outstanding review blockers. Resolving a revision does not restore prior approval; the affected item needs fresh approval. Approved snapshots remain history.
+The approval lifecycle is `Approved → Changes Requested → Corrected / Withdrawn → Pending Review → Approved` (with `Draft` and `In Review` prior to first approval). Final approval is gated on zero open clarifications, zero unresolved revision requests, zero items requiring re-approval, and zero unsynchronised manual brief edits (`hasManualBriefDrift`). `applyItemDecision()` rejects direct `revision_requested → approved` transitions and requires either a wording change or an explicit recorded `withdrawalReason`; `approveAllPendingReviews()` skips both `revision_requested` and `needsReapproval` items. Approved snapshots remain immutable in history.
+
+### Additional P0/P1 root-cause fixes
+
+- **Canonical state preservation across scope changes**: `mergeIncrementalUpdate()` rebuilds `mergedDocuments.request` from surviving canonical baseline items (assigning matching `s-{start}-{end}` IDs to open baseline questions while keeping `baseline` and `baseline-reply-*` source offsets intact in `mergedDocuments`). `reconcile()` also uses `splitCompoundItems()` so subsequent clarifications never re-trigger resolved budget/deadline conflicts or wipe out unrelated compound deliverables (`product catalog`, `shopping cart`, `admin dashboard`).
+- **Consistent comparison decomposition**: `compareAnalyses()` applies `decomposeAndDeduplicate()` to both baseline and updated findings, consolidating compound and individual duplicates while preserving `relatedSources` so identical analyses always produce `0` additions, `0` modifications, and `0` removals.
+- **Natural audience & milestone classification**: `gaps` recognizes `"for <audience>"` descriptions (e.g., `"Build an ecommerce website for retail customers."`), and `classify()` classifies milestone-date notes (`"Design review: Friday."`, `"QA sign-off: Thursday."`) as `Constraint` rather than `Deliverable`.
 
 The server is stateless. Browser sessionStorage holds the active request, answers, result, draft and checklist. localStorage holds saved versions and baseline, review records, theme and sound preference. There is no cross-browser or external client portal, database or runtime model.
 

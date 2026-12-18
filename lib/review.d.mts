@@ -34,6 +34,7 @@ export type ReviewSummary = {
   pendingCount: number;
   needsReapprovalCount: number;
   unresolvedClarifications: number;
+  hasManualBriefDrift: boolean;
   blockers: string[];
   canApprove: boolean;
   reapprovalRequired: boolean;
@@ -53,6 +54,7 @@ export function getReviewSummary(input: {
   approvalRecord?: ApprovalRecord | null;
   currentFingerprint?: string;
   reviewStarted?: boolean;
+  brief?: string;
 }): ReviewSummary;
 
 export function applyItemDecision(input: {
@@ -60,11 +62,19 @@ export function applyItemDecision(input: {
   finding: Finding;
   decision: ItemDecision;
   feedback?: string;
+  correctedText?: string;
+  withdrawalReason?: string;
   approvalRecord?: ApprovalRecord | null;
   now?: () => string;
 }):
   | { ok: true; itemReviews: Record<string, ItemReview>; approvalRecord: ApprovalRecord | null; resolvedRevision: boolean }
   | { ok: false; reason: string };
+
+export function approveAllPendingReviews(input: {
+  reviewableItems: Finding[];
+  itemReviews: Record<string, ItemReview>;
+  now?: () => string;
+}): { itemReviews: Record<string, ItemReview>; approvedAdded: number };
 
 export function approveBrief(input: {
   versions: BriefVersion[];
