@@ -223,3 +223,54 @@ test("mergeIncrementalUpdate preserves existing requirements unless explicitly r
   assert.equal(tentativeDiff.confirmedChangeCount, 0);
   assert.equal(tentativeRemoval.checklist.some(f => /contact form/i.test(f.text)), false);
 });
+
+test("explicit correction instructions like 'Change the website to 8 pages' are confirmed modifications while tentative wording stays unclear", () => {
+  const baseline = analyse({
+    request: "Build a 5-page website. Add a contact form. Launch date is May 1.",
+    answers: []
+  });
+
+  // Explicit correction instruction -> Confirmed Deliverable & Modified with source evidence
+  const update = analyse({ request: "Change the website to 8 pages.", answers: [] });
+  assert.equal(detectUpdateMode(baseline, update), "partial");
+  const merged = mergeIncrementalUpdate(baseline, update);
+  const diff = compareAnalyses(baseline, merged);
+
+  assert.deepEqual(diff.counts, { Added: 0, Modified: 1, Removed: 0, Unchanged: 2 });
+  assert.equal(diff.confirmedChangeCount, 1);
+  assert.equal(diff.tentativeChangeCount, 0);
+
+  const modified = diff.changes.find(c => c.changeType === "Modified");
+  assert.equal(modified.previous.text, "Build a 5-page website.");
+  assert.equal(modified.updated.text, "Change the website to 8 pages.");
+  assert.equal(modified.updated.status, "Confirmed");
+  assert.equal(modified.updated.kind, "Deliverable");
+  assert.equal(modified.isConfirmedCommitment, true);
+  assert.equal(
+    baseline.documents[modified.previous.source.document].slice(modified.previous.source.start, modified.previous.source.end),
+    "Build a 5-page website."
+  );
+  assert.equal(
+    merged.documents[modified.updated.source.document].slice(modified.updated.source.start, modified.updated.source.end),
+    "Change the website to 8 pages."
+  );
+  assert.ok(merged.checklist.some(f => f.text === "Change the website to 8 pages."));
+  assert.ok(merged.checklist.some(f => f.text === "Add a contact form."));
+
+  // Tentative correction instructions must remain Unclear and not confirmed commitments
+  for (const tentativeText of [
+    "Maybe change the website to 8 pages.",
+    "Pending approval, update the website to 8 pages.",
+    "Could we change the website to 8 pages?"
+  ]) {
+    const tentativeMerged = mergeIncrementalUpdate(baseline, analyse({ request: tentativeText, answers: [] }));
+    const tentativeDiff = compareAnalyses(baseline, tentativeMerged);
+    const mod = tentativeDiff.changes.find(c => c.changeType === "Modified");
+    assert.ok(mod, `Expected Modified for: ${tentativeText}`);
+    assert.equal(mod.updated.status, "Unclear");
+    assert.equal(mod.isConfirmedCommitment, false);
+    assert.equal(tentativeDiff.confirmedChangeCount, 0);
+    assert.equal(tentativeDiff.tentativeChangeCount, 1);
+    assert.equal(tentativeMerged.checklist.some(f => /8 pages/i.test(f.text)), false);
+  }
+});
