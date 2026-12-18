@@ -331,3 +331,67 @@ test("Scope-Dep-2: single-pass analyse and non-payment dependency (auth/login) f
   assert.equal(authDep.status, "Unclear");
   assert.ok(authDep.question);
 });
+
+test("Scope-Dep-3: resolving dependent payment clarification with cash on delivery preserves unrelated compound deliverables and baseline history", () => {
+  const baseRequest =
+    "Include product catalog, shopping cart, Stripe payments and an admin dashboard. " +
+    "Target audience is online shoppers. Launch date is May 1. " +
+    "Acceptance criteria: Complete a test checkout and payment.";
+  const baseResult = analyse({ request: baseRequest });
+  let reviewMap = reconcileItemReviews(baseResult.findings, {}).itemReviews;
+  for (const id of Object.keys(reviewMap)) {
+    reviewMap[id] = { ...reviewMap[id], decision: "approved", updatedAt: "2026-12-19T02:20:00.000Z" };
+  }
+  const approval = approveBrief({
+    versions: [],
+    baselineId: null,
+    request: baseRequest,
+    answers: [],
+    result: baseResult,
+    brief: baseResult.brief,
+    checked: [],
+    itemReviews: reviewMap,
+    approvalRecord: null
+  });
+  assert.equal(approval.ok, true);
+  const versions = approval.versions;
+  const baselineVersion = versions[0];
+
+  // Step 2: Apply "Remove Stripe payments." as a partial update.
+  const partialUpdate = analyse({ request: "Remove Stripe payments." });
+  const merged = mergeIncrementalUpdate(baselineVersion.result, partialUpdate);
+  reviewMap = reconcileItemReviews(merged.findings, reviewMap).itemReviews;
+
+  const dep = merged.findings.find(f => /test checkout and payment/i.test(f.text));
+  assert.ok(dep);
+  assert.equal(dep.status, "Unclear");
+
+  // Step 3: Resolve the payment-related acceptance criterion with "Cash on delivery".
+  const afterClarification = analyse({
+    request: merged.documents.request,
+    answers: [{ target: dep.id, text: "Cash on delivery" }]
+  });
+  reviewMap = reconcileItemReviews(afterClarification.findings, reviewMap).itemReviews;
+
+  // All unrelated confirmed requirements must remain in checklist & brief.
+  assert.ok(afterClarification.checklist.some(f => /product catalog/i.test(f.text)), "product catalog must be preserved");
+  assert.ok(afterClarification.checklist.some(f => /shopping cart/i.test(f.text)), "shopping cart must be preserved");
+  assert.ok(afterClarification.checklist.some(f => /admin dashboard/i.test(f.text)), "admin dashboard must be preserved");
+  assert.match(afterClarification.brief, /product catalog/i);
+  assert.match(afterClarification.brief, /shopping cart/i);
+  assert.match(afterClarification.brief, /admin dashboard/i);
+
+  // Stripe must stay excluded.
+  assert.equal(afterClarification.checklist.some(f => /stripe/i.test(f.text)), false);
+  assert.ok(afterClarification.findings.some(f => f.kind === "Exclusion" && /stripe/i.test(f.text)));
+
+  // Cash on delivery is confirmed with preserved source evidence.
+  const cod = afterClarification.findings.find(f => /cash on delivery/i.test(f.text));
+  assert.ok(cod, "Cash on delivery should be recorded");
+  assert.equal(cod.status, "Confirmed");
+  assert.ok(cod.relatedSources?.length >= 1, "Expected preserved source evidence");
+
+  // Baseline history remains intact.
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].approvalStatus, "Approved");
+});
