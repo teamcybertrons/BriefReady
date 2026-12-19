@@ -13,7 +13,7 @@ import { InteractiveDemoModal } from "./InteractiveDemoModal";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
 import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, Play, RefreshCw, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
 import { SOUND_STORAGE_KEY, playSound } from "../lib/sounds";
-import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate } from "../lib/engine.mjs";
+import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate, mergeSyncedBrief, prepareSyncedBriefAnalysis } from "../lib/engine.mjs";
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
 import { VERSIONS_STORAGE_KEY, computeVersionFingerprint, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 import type { BriefVersion } from "../lib/versions.mjs";
@@ -240,11 +240,12 @@ export default function Workspace() {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Analysis failed. Try again.");
       const rawData:Analysis = payload;
-      const resolvedMode = overrideRequest !== undefined && baselineVersion
-        ? (updateMode === "auto" ? detectUpdateMode(baselineVersion.result, rawData) : updateMode)
+      const mergeBase = result ?? baselineVersion?.result ?? null;
+      const resolvedMode = overrideRequest !== undefined && mergeBase
+        ? (updateMode === "auto" ? detectUpdateMode(mergeBase, rawData) : updateMode)
         : "complete";
-      const data:Analysis = overrideRequest !== undefined && baselineVersion && resolvedMode === "partial"
-        ? mergeIncrementalUpdate(baselineVersion.result, rawData)
+      const data:Analysis = overrideRequest !== undefined && mergeBase && resolvedMode === "partial"
+        ? mergeIncrementalUpdate(mergeBase, rawData)
         : rawData;
       if (reply && result?.documents) {
         for (const [k, v] of Object.entries(result.documents)) {
@@ -388,36 +389,29 @@ export default function Workspace() {
   }
   async function syncBriefEdits() {
     if (active.current || !result) return;
-    const lines = brief
-      .split(/\r?\n/)
-      .map(l => l.trim())
-      .filter(l =>
-        l &&
-        !/^Project brief\b/i.test(l) &&
-        !/^Readiness:/i.test(l) &&
-        !/^(?:Confirmed deliverables|Project details|Out of scope|Open questions|Missing details)$/i.test(l)
-      )
-      .map(l => l.replace(/^-\s*/, "").replace(/\s*\(To be confirmed\)$/i, "").trim())
-      .filter(Boolean);
-    const syncedRequest = lines.join("\n");
-    if (syncedRequest.length < 3) {
+    const { unchangedFindings, changedLines } = prepareSyncedBriefAnalysis(result, brief);
+    if (!unchangedFindings.length && !changedLines.length) {
       setError("Edited brief has no valid requirements to synchronise.");
       return;
     }
     active.current = true; setBusy(true); setError(""); setNotice("");
     playSound("analyse", soundEnabled);
     try {
-      const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:syncedRequest,answers:[]}),cache:"no-store"});
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Could not synchronise edited brief.");
-      const nextData = payload as Analysis;
+      let changedAnalysis: Analysis | null = null;
+      if (changedLines.length > 0) {
+        const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:changedLines.join("\n"),answers:[]}),cache:"no-store"});
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not synchronise edited brief.");
+        changedAnalysis = payload as Analysis;
+      }
+      const nextData = mergeSyncedBrief(result, brief, changedAnalysis);
       const reconciled = reconcileItemReviews(nextData.findings, itemReviews);
-      setRequest(syncedRequest);
+      setRequest(nextData.documents.request);
       setAnswers([]);
       setResult(nextData);
       setBrief(nextData.brief);
       setPrior("");
-      setChecked([]);
+      setChecked(previous => previous.filter(id => nextData.checklist.some(f => f.id === id)));
       setItemReviews(reconciled.itemReviews);
       if (reconciled.changedApprovedIds.length > 0) setApprovalRecord(null);
       playSound("success", soundEnabled);

@@ -29,3 +29,6 @@ export function analyse(value:unknown):Analysis;
 export function compareAnalyses(baseline:Analysis, updated:Analysis):ScopeComparison;
 export function detectUpdateMode(baseline:Analysis, updateAnalysis:Analysis):UpdateMode;
 export function mergeIncrementalUpdate(baseline:Analysis, updateAnalysis:Analysis):Analysis;
+export function parseStructuredBrief(briefText:string):{items:{section:string;text:string;isTentative:boolean}[]};
+export function prepareSyncedBriefAnalysis(previousResult:Analysis | null, editedBrief:string):{unchangedFindings:Finding[];changedLines:string[];droppedFindings:Finding[]};
+export function mergeSyncedBrief(previousResult:Analysis | null, editedBrief:string, changedAnalysis:Analysis | null):Analysis;

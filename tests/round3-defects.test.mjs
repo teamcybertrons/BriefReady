@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyse, compareAnalyses, mergeIncrementalUpdate } from "../lib/engine.mjs";
+import { analyse, compareAnalyses, mergeIncrementalUpdate, mergeSyncedBrief, prepareSyncedBriefAnalysis } from "../lib/engine.mjs";
 import { applyItemDecision, approveAllPendingReviews, approveBrief, getReviewSummary, reconcileItemReviews } from "../lib/review.mjs";
 import { computeVersionFingerprint, createVersion, parseVersionStore } from "../lib/versions.mjs";
 
@@ -527,4 +527,90 @@ test("Audit-P0-4: revision_requested cannot be approved directly or via bulk app
 test("Audit-P1: natural audience description 'for retail customers' is recognised without an audience gap", () => {
   const res = analyse({ request: "Build an ecommerce website for retail customers." });
   assert.equal(res.questions.some(q => q.id === "gap-audience"), false);
+});
+
+test("Successive-Scope-1: 5-step successive partial updates and CoD clarification preserve all changes and immutable baseline", () => {
+  const baseReq =
+    "Include product catalog, shopping cart, Stripe payments and an admin dashboard. " +
+    "Budget is INR 20,000. Target audience is shoppers. Launch date is May 1. " +
+    "Acceptance criteria: Complete a test checkout and payment. Acceptance criteria: Admin dashboard loads under 2 seconds.";
+  const baseResult = analyse({ request: baseReq });
+  const baseReviews = approveAllPendingReviews({
+    reviewableItems: baseResult.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: reconcileItemReviews(baseResult.findings, {}).itemReviews
+  }).itemReviews;
+  const approved = approveBrief({
+    versions: [],
+    baselineId: null,
+    request: baseReq,
+    answers: [],
+    result: baseResult,
+    brief: baseResult.brief,
+    checked: [],
+    itemReviews: baseReviews,
+    approvalRecord: null
+  });
+  assert.equal(approved.ok, true);
+  const baseline = approved.versions[0];
+
+  // 1. Remove Stripe payments
+  const step1 = mergeIncrementalUpdate(baseline.result, analyse({ request: "Remove Stripe payments." }));
+  // 2. Add order history
+  const step2 = mergeIncrementalUpdate(step1, analyse({ request: "Add order history." }));
+  // 3. Change budget to INR 45,000
+  const step3 = mergeIncrementalUpdate(step2, analyse({ request: "Change budget to INR 45,000." }));
+  // 4. Clarify cash on delivery
+  const depQ = step3.questions.find(q => /alternative payment method/i.test(q.question));
+  assert.ok(depQ, "Expected payment dependency clarification question");
+  const step4 = analyse({
+    request: step3.documents.request,
+    answers: [{ target: depQ.id, text: "Cash on delivery" }]
+  });
+  // 5. Add a wishlist
+  const step5 = mergeIncrementalUpdate(step4, analyse({ request: "Add a wishlist." }));
+
+  assert.ok(step5.checklist.some(f => /product catalog/i.test(f.text)));
+  assert.ok(step5.checklist.some(f => /shopping cart/i.test(f.text)));
+  assert.ok(step5.checklist.some(f => /admin dashboard/i.test(f.text)));
+  assert.ok(step5.checklist.some(f => /order history/i.test(f.text)), "order history must be preserved");
+  assert.ok(step5.checklist.some(f => /wishlist/i.test(f.text)), "wishlist must be preserved");
+  assert.equal(step5.checklist.some(f => /stripe/i.test(f.text)), false, "Stripe must remain excluded");
+  assert.ok(step5.findings.some(f => f.status === "Confirmed" && f.kind === "Constraint" && /45,000/.test(f.text)), "INR 45,000 budget must remain");
+  assert.equal(step5.findings.some(f => /20,000/.test(f.text)), false, "Old INR 20,000 budget must be superseded");
+
+  // P1: Cash-on-delivery acceptance criterion is preserved & updated as Constraint, never converted to Missing
+  const codCriteria = step5.findings.find(f => f.kind === "Constraint" && f.status === "Confirmed" && /cash on delivery/i.test(f.text));
+  assert.ok(codCriteria, "Expected Cash on delivery acceptance criterion to be preserved as Constraint");
+  assert.equal(step5.findings.some(f => f.id === "gap-acceptance"), false, "Must not convert into a missing acceptance criteria gap");
+  assert.ok(step5.findings.some(f => f.kind === "Constraint" && f.status === "Confirmed" && /admin dashboard loads under 2 seconds/i.test(f.text)));
+
+  // Baseline remains immutable
+  assert.equal(baseline.approvalStatus, "Approved");
+  assert.ok(baseline.result.checklist.some(f => /stripe payments/i.test(f.text)));
+});
+
+test("Sync-Reanalyse-1: editing 8-page to 99-page in Markdown brief preserves unchanged items, avoids spurious questions, and invalidates only affected approval", () => {
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const res = analyse({ request: req });
+  const reviews = approveAllPendingReviews({
+    reviewableItems: res.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: reconcileItemReviews(res.findings, {}).itemReviews
+  }).itemReviews;
+
+  const editedBrief = res.brief.replace("Build an 8-page website.", "Build a 99-page website.");
+  const { unchangedFindings, changedLines } = prepareSyncedBriefAnalysis(res, editedBrief);
+  assert.deepEqual(changedLines, ["Build a 99-page website."]);
+  assert.equal(unchangedFindings.length, 4);
+
+  const changedAnalysis = analyse({ request: changedLines.join("\n") });
+  const synced = mergeSyncedBrief(res, editedBrief, changedAnalysis);
+  assert.equal(synced.questions.length, 0, "Must not create unrelated clarification questions or None identified noise");
+  assert.ok(synced.checklist.some(f => /99-page website/i.test(f.text)));
+
+  const reconciled = reconcileItemReviews(synced.findings, reviews);
+  assert.equal(reconciled.changedApprovedIds.length, 1, "Only the edited 99-page requirement should require fresh approval");
+  const unchangedIds = unchangedFindings.map(f => f.id);
+  for (const uid of unchangedIds) {
+    assert.equal(reconciled.itemReviews[uid].decision, "approved", "Unchanged items must retain approval");
+  }
 });

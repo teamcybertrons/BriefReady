@@ -260,4 +260,97 @@ test.describe("BriefReady End-to-End & Accessibility Suite", () => {
     await expect(dialog).toBeHidden();
     await expect(page.locator("#client-text")).toHaveValue("My private client note.");
   });
+
+  test("Successive scope updates (5 steps) + Sync & Reanalyse (8->99 pages) in one continuous workflow", async ({ page }) => {
+    await openWorkspace(page);
+    await analyseText(
+      page,
+      "Include product catalog, shopping cart, Stripe payments and an admin dashboard. " +
+        "Budget is INR 20,000. Target audience is shoppers. Launch date is May 1. " +
+        "Acceptance criteria: Complete a test checkout and payment."
+    );
+
+    // Approve baseline
+    await clickTab(page, "Client review");
+    await page.getByRole("button", { name: /Approve all pending/i }).click();
+    await page.getByRole("button", { name: /^Approve brief$/i }).click();
+
+    // 1. Remove Stripe payments
+    await clickTab(page, "Scope changes");
+    await page.locator("#updated-client-text").fill("Remove Stripe payments.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      page.getByRole("button", { name: /Analyse & compare against baseline/i }).click()
+    ]);
+
+    // 2. Add order history
+    await page.locator("#updated-client-text").fill("Add order history.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      page.getByRole("button", { name: /Analyse & compare against baseline/i }).click()
+    ]);
+
+    // 3. Change budget to INR 45,000
+    await page.locator("#updated-client-text").fill("Change budget to INR 45,000.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      page.getByRole("button", { name: /Analyse & compare against baseline/i }).click()
+    ]);
+
+    // 4. Clarify cash on delivery
+    await clickTab(page, "Questions");
+    const payQ = page.locator("form.finding", { hasText: /alternative payment method/i }).first();
+    await payQ.locator("textarea").fill("Cash on delivery");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      payQ.getByRole("button", { name: /Apply clarification/i }).click()
+    ]);
+
+    // 5. Add a wishlist
+    await clickTab(page, "Scope changes");
+    await page.locator("#updated-client-text").fill("Add a wishlist.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      page.getByRole("button", { name: /Analyse & compare against baseline/i }).click()
+    ]);
+    await expect(page.locator("#output")).toContainText(/wishlist/i);
+
+    // Verify all 5 changes survive refresh
+    await page.reload();
+    await clickTab(page, "Checklist");
+    await expect(page.locator("#output")).toContainText(/product catalog/i);
+    await expect(page.locator("#output")).toContainText(/shopping cart/i);
+    await expect(page.locator("#output")).toContainText(/admin dashboard/i);
+    await expect(page.locator("#output")).toContainText(/order history/i);
+    await expect(page.locator("#output")).toContainText(/wishlist/i);
+    await expect(page.locator("#output")).not.toContainText(/stripe/i);
+
+    await clickTab(page, "Questions");
+    await expect(page.locator("#output")).toContainText(/All questions resolved/i);
+
+    // Sync & Reanalyse test in Project brief (add/edit 8-page -> 99-page without spurious questions)
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await openWorkspace(page);
+    await analyseText(
+      page,
+      "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA."
+    );
+    await clickTab(page, "Client review");
+    await page.getByRole("button", { name: /Approve all pending/i }).click();
+    await page.getByRole("button", { name: /^Approve brief$/i }).click();
+
+    await clickTab(page, "Project brief");
+    const briefArea = page.locator("#brief");
+    await briefArea.fill((await briefArea.inputValue()).replace("Build an 8-page website.", "Build a 99-page website."));
+    await page.getByRole("button", { name: /Sync & re-analyse edits/i }).click();
+    await expect(page.locator(".feedback-toast", { hasText: /synchronised/i })).toBeVisible();
+
+    await clickTab(page, "Questions");
+    await expect(page.locator("#output")).toContainText(/All questions resolved/i);
+
+    await clickTab(page, "Client review");
+    await expect(page.locator("#output")).toContainText(/Re-approval required/i);
+    await expect(page.locator(".review-item", { has: page.locator("h3", { hasText: /Target audience/i }) })).toContainText(/Approved/i);
+    await expect(page.locator(".review-item", { has: page.locator("h3", { hasText: /99-page website/i }) })).toContainText(/Re-approval required/i);
+  });
 });
