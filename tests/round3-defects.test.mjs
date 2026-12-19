@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyse, compareAnalyses, mergeIncrementalUpdate, mergeSyncedBrief, prepareSyncedBriefAnalysis } from "../lib/engine.mjs";
+import { analyse, compareAnalyses, mergeIncrementalUpdate, mergeSyncedBrief, prepareSyncedBriefAnalysis, replaceRequirementById } from "../lib/engine.mjs";
 import { applyItemDecision, approveAllPendingReviews, approveBrief, getReviewSummary, reconcileItemReviews } from "../lib/review.mjs";
 import { computeVersionFingerprint, createVersion, parseVersionStore } from "../lib/versions.mjs";
 
@@ -613,4 +613,81 @@ test("Sync-Reanalyse-1: editing 8-page to 99-page in Markdown brief preserves un
   for (const uid of unchangedIds) {
     assert.equal(reconciled.itemReviews[uid].decision, "approved", "Unchanged items must retain approval");
   }
+});
+
+test("Defect-1: replaceRequirementById removes superseded requirement without duplicating even on complete rewrite", () => {
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const base = analyse({ request: req });
+  let reviews = approveAllPendingReviews({
+    reviewableItems: base.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: reconcileItemReviews(base.findings, {}).itemReviews
+  }).itemReviews;
+  const approved = approveBrief({
+    versions: [],
+    baselineId: null,
+    request: req,
+    answers: [],
+    result: base,
+    brief: base.brief,
+    checked: [],
+    itemReviews: reviews,
+    approvalRecord: null
+  });
+  assert.equal(approved.ok, true);
+
+  const target = base.findings.find(f => /8-page website/i.test(f.text));
+  const rev = applyItemDecision({
+    itemReviews: approved.itemReviews,
+    finding: target,
+    decision: "revision_requested",
+    feedback: "Rewrite scope as a responsive marketing portal.",
+    approvalRecord: approved.approvalRecord
+  });
+  assert.equal(rev.ok, true);
+
+  const replacementAnalysis = analyse({ request: "Create a responsive marketing portal with pricing." });
+  const replaced = replaceRequirementById(base, target.id, replacementAnalysis);
+
+  assert.equal(replaced.checklist.some(f => /8-page website/i.test(f.text)), false, "Superseded requirement must be removed");
+  assert.equal(replaced.checklist.filter(f => /marketing portal/i.test(f.text)).length, 1, "Replacement must appear once without duplication");
+  const updatedItem = replaced.findings.find(f => f.id === target.id);
+  assert.ok(updatedItem?.relatedSources?.length >= 1, "Original source evidence must be preserved");
+
+  const reconciled = reconcileItemReviews(replaced.findings, rev.itemReviews);
+  assert.equal(reconciled.itemReviews[target.id].decision, "pending");
+  assert.equal(reconciled.itemReviews[target.id].needsReapproval, true);
+  assert.equal(approved.versions[0].approvalStatus, "Approved", "Historical approved version must stay intact");
+});
+
+test("Defect-2: compound budget and deadline correction extracts both decisions and supersedes prior budget", () => {
+  const req = "Budget is INR 20,000. Actually the budget is INR 60,000 and deadline is 15 February.";
+  const res = analyse({ request: req });
+  assert.equal(res.questions.some(q => /budget|date|deadline/i.test(q.question)), false, "Superseded budget must not create a conflict");
+  assert.ok(res.findings.some(f => f.status === "Confirmed" && f.kind === "Constraint" && /60,000/.test(f.text)));
+  assert.equal(res.findings.some(f => f.status === "Confirmed" && /20,000/.test(f.text)), false);
+  assert.ok(res.findings.some(f => f.status === "Confirmed" && f.kind === "Constraint" && /15 February/i.test(f.text)));
+});
+
+test("Defect-3: system outcome alternatives like 'Payments must show a success or failure confirmation.' are Confirmed", () => {
+  const res = analyse({ request: "Payments must show a success or failure confirmation." });
+  const item = res.findings.find(f => /success or failure/i.test(f.text));
+  assert.ok(item);
+  assert.equal(item.status, "Confirmed");
+  assert.equal(item.kind, "Deliverable");
+});
+
+test("Defect-4: natural-language deadline clarification ignoring an earlier date resolves the conflict", () => {
+  const req = "Delivery deadline is January 10 or February 15.";
+  const initial = analyse({ request: req });
+  const q = initial.questions.find(f => /date|deadline/i.test(f.question));
+  assert.ok(q);
+
+  const resolved = analyse({
+    request: req,
+    answers: [{ target: q.id, text: "The final agreed deadline is 15 February; ignore the earlier January date." }]
+  });
+  assert.equal(resolved.questions.some(f => /date|deadline/i.test(f.question)), false);
+  const confirmed = resolved.findings.find(f => f.status === "Confirmed" && /15 February/i.test(f.text));
+  assert.ok(confirmed);
+  assert.ok(confirmed.relatedSources?.length >= 1, "Superseded date evidence must be preserved");
 });

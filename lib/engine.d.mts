@@ -32,3 +32,4 @@ export function mergeIncrementalUpdate(baseline:Analysis, updateAnalysis:Analysi
 export function parseStructuredBrief(briefText:string):{items:{section:string;text:string;isTentative:boolean}[]};
 export function prepareSyncedBriefAnalysis(previousResult:Analysis | null, editedBrief:string):{unchangedFindings:Finding[];changedLines:string[];droppedFindings:Finding[]};
 export function mergeSyncedBrief(previousResult:Analysis | null, editedBrief:string, changedAnalysis:Analysis | null):Analysis;
+export function replaceRequirementById(previousResult:Analysis, targetFindingId:string, replacementAnalysis:Analysis):Analysis;

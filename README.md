@@ -14,6 +14,7 @@ Requirements: Node.js 22.x and npm. The repository includes a lockfile; no envir
 git clone https://github.com/teamcybertrons/BriefReady.git
 cd BriefReady
 npm ci
+npx playwright install chromium
 npm test
 npm run typecheck
 npm run build
@@ -21,6 +22,8 @@ node scripts/run-eval.mjs
 npm run test:e2e
 npm start
 ```
+
+> **Playwright prerequisite:** `npx playwright install chromium` downloads the Chromium binary needed by `npm run test:e2e`. On minimal Linux containers, pass `--with-deps` (`npx playwright install --with-deps chromium`).
 
 Open http://localhost:3000. For development, use `npm run dev`.
 
@@ -53,9 +56,9 @@ The server processes requests without an application database and returns `no-st
 
 ## Verification
 
-- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **86 / 86 passed**.
+- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **90 / 90 passed**.
 - `node scripts/run-eval.mjs` evaluates an independent 32-message labelled dataset ([tests/eval-dataset.json](tests/eval-dataset.json)): **32 / 32 passed (100.0%)**.
-- `npm run test:e2e` runs Playwright Chromium end-to-end tests ([e2e/briefready.spec.ts](e2e/briefready.spec.ts)) with `@axe-core/playwright` accessibility checks and `pdfjs-dist` rendered-PDF text/pagination checks: **6 / 6 passed (15.4s)** covering all 24 requested browser scenarios plus the 5-step successive partial update and structured brief sync workflows.
+- `npm run test:e2e` runs Playwright Chromium end-to-end tests ([e2e/briefready.spec.ts](e2e/briefready.spec.ts)) with `@axe-core/playwright` accessibility checks and `pdfjs-dist` rendered-PDF text/pagination checks: **6 / 6 passed (13.9s)** covering all 24 requested browser scenarios plus the 5-step successive partial update and structured brief sync workflows.
 - `npm run typecheck` checks TypeScript types with zero errors.
 - `npm run build` creates the Next.js 16.5.1 production bundle cleanly.
 - **Notes / Remaining limitations**: Local environment ran Node `v26.13.1` (`package.json` declares `engines.node: "22.x"`). No ESLint `lint` script is configured in `package.json`. Persistence remains browser-local (`sessionStorage` + `localStorage`) with no remote database or shareable external client portal.
@@ -66,17 +69,16 @@ The server processes requests without an application database and returns `no-st
 | --- | --- | --- |
 | Product completeness | 25 | Full request → analysis → clarification → editable brief → checklist → Markdown/print PDF → versioning → client review workflow + guided 7-step interactive demo. |
 | Three promised improvements | 20 | Evidence-linked conflict/clarification engine, scope change & version tracking (`lib/versions.mjs`), and client review & approval workflow (`lib/review.mjs`). |
-| Reliability | 20 | 86/86 automated unit/integration tests, 32/32 (100%) independent eval dataset, 6/6 Playwright E2E + axe-core + PDF tests, cumulative successive partial updates, structured brief sync, identical-baseline zero-diff decomposition, strict approval integrity & revision state machine. |
+| Reliability | 20 | 90/90 automated unit/integration tests, 32/32 (100%) independent eval dataset, 6/6 Playwright E2E + axe-core + PDF tests, targeted revision replacement, compound budget/deadline extraction, system-outcome classification, cumulative successive partial updates, structured brief sync, strict approval integrity & revision state machine. |
 | Usability and real-world fit | 20 | Responsive layout, `Escape` and `aria-current="step"` support in demo modal, `Next:` workflow guidance, reduced-motion respect, print CSS, local sound toggle, honest local-only disclosure. |
 | Documentation and roadmap | 15 | Updated `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/CREDITS.md`, `THIRD_PARTY_NOTICES.md`, known limitations, and prioritized roadmap. |
 
 ## Roadmap
 
-1. **P0** — Automated Playwright end-to-end tests covering mobile/tablet/desktop viewports, Markdown export, clipboard copy, and rendered PDF pagination.
-2. **P1** — Server-backed project persistence with shareable, authenticated external client review links.
-3. **P1** — Improved milestone-noun vs. delivery-verb disambiguation (fixing `eval-07`: `"Design review: Friday"`).
-4. **P2** — Add ESLint configuration and a `lint` script to CI and `package.json`.
-5. **P2** — Multilingual client-request analysis beyond English.
+1. **P1** — Server-backed project persistence with shareable, authenticated external client review links.
+2. **P1** — Multi-browser E2E matrix (Firefox and WebKit in addition to Chromium) and CI workflow automation.
+3. **P2** — Add ESLint configuration and a `lint` script to CI and `package.json`.
+4. **P2** — Multilingual client-request analysis beyond English.
 
 ## AI development tool disclosures
 

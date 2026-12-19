@@ -13,7 +13,7 @@ import { InteractiveDemoModal } from "./InteractiveDemoModal";
 import DEMO_REQUESTS from "../lib/demo-requests.json";
 import { Activity, AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookmarkCheck, Check, CheckCheck, CheckCircle2, ClipboardList, Copy, Eye, FilePenLine, FileSearch, FileText, GitCompareArrows, History, Layers3, ListChecks, LoaderCircle, LockKeyhole, MessageSquareText, MessageSquareWarning, Play, RefreshCw, RotateCcw, ScanLine, ShieldCheck, Shuffle, Volume2, VolumeX, XCircle } from "lucide-react";
 import { SOUND_STORAGE_KEY, playSound } from "../lib/sounds";
-import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate, mergeSyncedBrief, prepareSyncedBriefAnalysis } from "../lib/engine.mjs";
+import { compareAnalyses, detectUpdateMode, mergeIncrementalUpdate, mergeSyncedBrief, prepareSyncedBriefAnalysis, replaceRequirementById } from "../lib/engine.mjs";
 import type { Analysis, Answer, ChangeType, Finding, ScopeComparison, State, UpdateMode } from "../lib/engine.mjs";
 import { VERSIONS_STORAGE_KEY, computeVersionFingerprint, createVersion, hasUnsavedChanges, parseVersionStore } from "../lib/versions.mjs";
 import type { BriefVersion } from "../lib/versions.mjs";
@@ -301,11 +301,14 @@ export default function Workspace() {
       const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:trimmed,answers:[]}),cache:"no-store"});
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Could not reanalyse the corrected requirement.");
-      const updatedAnalysis = mergeIncrementalUpdate(result, payload as Analysis);
+      const updatedAnalysis = replaceRequirementById(result, finding.id, payload as Analysis);
       const reconciled = reconcileItemReviews(updatedAnalysis.findings, itemReviews);
-      // Mark the edited requirement(s) as Pending Review requiring fresh approval.
+      // Mark the replaced requirement(s) as Pending Review requiring fresh approval.
       const nextReviews = { ...reconciled.itemReviews };
-      const updateIds = Object.keys(nextReviews).filter(id => id.startsWith("update-") || reconciled.changedApprovedIds.includes(id));
+      const revPrefix = `revision-${finding.id}-`;
+      const updateIds = Object.keys(nextReviews).filter(
+        id => id === finding.id || id.startsWith(revPrefix) || reconciled.changedApprovedIds.includes(id)
+      );
       for (const id of updateIds) {
         nextReviews[id] = {
           ...nextReviews[id],
