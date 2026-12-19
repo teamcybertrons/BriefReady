@@ -313,10 +313,12 @@ test.describe("BriefReady End-to-End & Accessibility Suite", () => {
       page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
       page.getByRole("button", { name: /Analyse & compare against baseline/i }).click()
     ]);
+    await clickTab(page, "Checklist");
     await expect(page.locator("#output")).toContainText(/wishlist/i);
 
     // Verify all 5 changes survive refresh
     await page.reload();
+    await expect(page.getByRole("heading", { name: /Analysis results/i })).toBeVisible();
     await clickTab(page, "Checklist");
     await expect(page.locator("#output")).toContainText(/product catalog/i);
     await expect(page.locator("#output")).toContainText(/shopping cart/i);
@@ -402,5 +404,55 @@ test.describe("BriefReady End-to-End & Accessibility Suite", () => {
     await updatedWishlist.getByRole("button", { name: /Approve item/i }).click();
     await page.getByRole("button", { name: /^Approve brief$/i }).click();
     await expect(page.locator(".feedback-toast", { hasText: /Approved and saved as Version 2/i })).toBeVisible();
+  });
+
+  test("Dependent 8->99 page QA clarification + comma-less compound preservation E2E", async ({ page }) => {
+    await openWorkspace(page);
+    await analyseText(
+      page,
+      "Include Stripe payments and a shopping cart. Build an 8-page website. Target audience is shoppers. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA."
+    );
+
+    await clickTab(page, "Client review");
+    await page.getByRole("button", { name: /Approve all pending/i }).click();
+    await page.getByRole("button", { name: /^Approve brief$/i }).click();
+
+    await clickTab(page, "Scope changes");
+    await page.locator("#updated-client-text").fill("Remove Stripe payments and replace them with cash on delivery.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      page.getByRole("button", { name: /Analyse & compare against baseline/i }).click()
+    ]);
+    await clickTab(page, "Checklist");
+    await expect(page.locator("#output")).toContainText(/shopping cart/i);
+    await expect(page.locator("#output")).toContainText(/cash on delivery/i);
+    await expect(page.locator("#output")).not.toContainText(/stripe/i);
+
+    // Edit 8-page -> 99-page in brief, sync, then answer the dependent QA clarification cleanly
+    await clickTab(page, "Project brief");
+    const briefArea = page.locator("#brief");
+    await briefArea.fill((await briefArea.inputValue()).replace("Build an 8-page website.", "Build a 99-page website."));
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      page.getByRole("button", { name: /Sync & re-analyse edits/i }).click()
+    ]);
+
+    await clickTab(page, "Questions");
+    const qaForm = page.locator("form.finding", { hasText: /99-page/i }).first();
+    await expect(qaForm).toBeVisible();
+    await qaForm.locator("textarea").fill("Acceptance criteria: all 99 pages pass QA.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      qaForm.getByRole("button", { name: /Apply clarification/i }).click()
+    ]);
+    await expect(page.locator("#output")).toContainText(/All questions resolved/i);
+
+    await clickTab(page, "Client review");
+    await page.getByRole("button", { name: /Approve all pending/i }).click();
+    for (const btn of await page.locator(".review-item button", { hasText: /^Approve item$/i }).all()) {
+      if (await btn.isEnabled()) await btn.click();
+    }
+    await page.getByRole("button", { name: /^Approve brief$/i }).click();
+    await expect(page.locator("#output")).toContainText(/Approved/i);
   });
 });

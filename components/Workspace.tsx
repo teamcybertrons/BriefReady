@@ -55,10 +55,13 @@ function PopItem({ index, children, baseDelay = 0.06 }: { index: number; childre
 }
 
 function sourceLabel(doc: string) {
-  if (doc === "request") return "Original request";
+  if (doc === "request" || doc === "origin-request") return "Original request";
   if (doc === "baseline") return "Baseline request";
   if (doc === "update") return "Client update";
+  if (doc === "brief-sync") return "Brief edit";
+  if (doc.startsWith("revision-")) return "Revision edit";
   if (doc.startsWith("baseline-")) return "Baseline clarification";
+  if (doc.startsWith("update-")) return "Update clarification";
   return "Client clarification";
 }
 
@@ -250,11 +253,27 @@ export default function Workspace() {
         : rawData;
       if (reply && result?.documents) {
         for (const [k, v] of Object.entries(result.documents)) {
-          if ((k.startsWith("baseline-") || k.startsWith("update-")) && !(k in data.documents)) {
+          if (
+            (k === "origin-request" || k === "baseline" || k === "update" || k === "brief-sync" ||
+              k.startsWith("baseline-") || k.startsWith("update-") || k.startsWith("revision-")) &&
+            !(k in data.documents)
+          ) {
             data.documents[k] = v;
           }
         }
       }
+      const nextRequestValue = overrideRequest !== undefined ? data.documents.request : request;
+      const nextCheckedValue = reply ? checked.filter(id=>data.checklist.some(f=>f.id===id)) : [];
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          request: nextRequestValue,
+          answers: dedupedAnswers,
+          result: data,
+          brief: data.brief,
+          prior: result && result.brief !== brief ? brief : (!reply && (stale || overrideRequest !== undefined) && (!result || result.brief === brief) ? "" : prior),
+          checked: nextCheckedValue
+        } satisfies Session));
+      } catch {}
       if (result && result.brief !== brief) setPrior(brief);
       if (!reply && (stale || overrideRequest !== undefined) && (!result || result.brief === brief)) setPrior("");
       if (overrideRequest !== undefined) setRequest(data.documents.request);
@@ -319,6 +338,17 @@ export default function Workspace() {
           updatedAt: new Date().toISOString()
         };
       }
+      const nextChecked = checked.filter(id => updatedAnalysis.checklist.some(f => f.id === id));
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          request: updatedAnalysis.documents.request,
+          answers: [],
+          result: updatedAnalysis,
+          brief: updatedAnalysis.brief,
+          prior,
+          checked: nextChecked
+        } satisfies Session));
+      } catch {}
       setRequest(updatedAnalysis.documents.request);
       setAnswers([]);
       setResult(updatedAnalysis);
@@ -412,6 +442,17 @@ export default function Workspace() {
       }
       const nextData = mergeSyncedBrief(result, brief, changedAnalysis);
       const reconciled = reconcileItemReviews(nextData.findings, itemReviews);
+      const nextChecked = checked.filter(id => nextData.checklist.some(f => f.id === id));
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          request: nextData.documents.request,
+          answers: [],
+          result: nextData,
+          brief: nextData.brief,
+          prior: "",
+          checked: nextChecked
+        } satisfies Session));
+      } catch {}
       setRequest(nextData.documents.request);
       setAnswers([]);
       setResult(nextData);

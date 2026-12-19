@@ -187,6 +187,76 @@ test("Audit-P0-Deadlock: resolving missing audience -> 100% -> approve -> wishli
   assert.equal(afterRev.checklist.filter(f => /wishlist/i.test(f.text)).length, 1);
 });
 
+test("Audit-Compound-NoComma: 'Include Stripe payments and a shopping cart' + 'Remove Stripe payments and replace them with cash on delivery' preserves shopping cart", () => {
+  const base = analyse({
+    request: "Include Stripe payments and a shopping cart. Target audience is shoppers. Launch date is May 1. Acceptance criteria: all pages pass QA."
+  });
+  const baseReviews = approveAllPendingReviews({
+    reviewableItems: base.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: reconcileItemReviews(base.findings, {}).itemReviews
+  }).itemReviews;
+
+  const upd = analyse({ request: "Remove Stripe payments and replace them with cash on delivery." });
+  const merged = mergeIncrementalUpdate(base, upd);
+  assertValidEvidence(merged);
+
+  assert.ok(merged.checklist.some(f => /shopping cart/i.test(f.text)), "shopping cart must be preserved");
+  assert.ok(merged.checklist.some(f => /cash on delivery/i.test(f.text)), "cash on delivery must be added");
+  assert.equal(merged.checklist.some(f => /stripe/i.test(f.text)), false, "Stripe payments must be removed");
+
+  const reconciled = reconcileItemReviews(merged.findings, baseReviews);
+  const audience = merged.findings.find(f => /shoppers/i.test(f.text));
+  assert.equal(reconciled.itemReviews[audience.id].decision, "approved", "Unaffected approval must remain intact");
+});
+
+test("Audit-Dep-Clarify-99: 8->99 page sync flags 8-page QA criterion, accepts clarification via analyse(), and allows final reapproval", () => {
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const base = analyse({ request: req });
+  const editedBrief = base.brief.replace("Build an 8-page website.", "Build a 99-page website.");
+  const { changedLines } = prepareSyncedBriefAnalysis(base, editedBrief);
+  const synced = mergeSyncedBrief(base, editedBrief, analyse({ request: changedLines.join("\n") }));
+  assertValidEvidence(synced);
+
+  const qaQuestion = synced.questions.find(q => /99-page/i.test(q.question || ""));
+  assert.ok(qaQuestion, "Expected 99-page QA clarification question");
+
+  const clarified = analyse({
+    request: synced.documents.request,
+    answers: [{ target: qaQuestion.id, text: "Yes, update to 99 pages." }]
+  });
+  assertValidEvidence(clarified);
+  assert.equal(clarified.questions.length, 0);
+  assert.ok(clarified.findings.some(f => f.status === "Confirmed" && /99 pages pass qa/i.test(f.text)));
+
+  const reviews = approveAllPendingReviews({
+    reviewableItems: clarified.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: reconcileItemReviews(clarified.findings, {}).itemReviews
+  }).itemReviews;
+  const approved = approveBrief({
+    versions: [],
+    baselineId: null,
+    request: clarified.documents.request,
+    answers: [{ target: qaQuestion.id, text: "Yes, update to 99 pages." }],
+    result: clarified,
+    brief: clarified.brief,
+    checked: [],
+    itemReviews: reviews,
+    approvalRecord: null
+  });
+  assert.equal(approved.ok, true);
+});
+
+test("Audit-Source-Attribution: repeated revisions preserve origin-request and unique revision-* source documents", () => {
+  let state = analyse({ request: "Build a 5-page website. Target audience is shoppers. Launch date is May 1." });
+  const target = state.findings.find(f => /5-page/i.test(f.text));
+  state = replaceRequirementById(state, target.id, analyse({ request: "Build a 7-page website." }));
+  state = replaceRequirementById(state, target.id, analyse({ request: "Build a 12-page website." }));
+  assertValidEvidence(state);
+  assert.ok(state.documents["origin-request"]);
+  assert.ok(state.documents[`revision-${target.id}`]);
+  assert.ok(state.documents[`revision-${target.id}-2`]);
+});
+
 // 50+ varied adversarial scenarios matrix
 const adversarialCases = [
   // Negation & retention (1-8)
