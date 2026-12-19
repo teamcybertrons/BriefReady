@@ -135,6 +135,58 @@ test("Audit-Bug-7: double-negation retention ('Do not remove the login feature.'
   assert.ok(res.checklist.some(f => /login feature/i.test(f.text)));
 });
 
+test("Audit-P0-Deadlock: resolving missing audience -> 100% -> approve -> wishlist revision does not reopen gap-audience or drop readiness", () => {
+  const req = "Build a 5-page website. Add a wishlist. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
+  const initial = analyse({ request: req });
+  const audQ = initial.questions.find(q => q.id === "gap-audience");
+  assert.ok(audQ, "Expected initial missing audience gap");
+
+  const resolved = analyse({
+    request: req,
+    answers: [{ target: audQ.id, text: "Online retail customers." }]
+  });
+  assert.equal(resolved.score, 100);
+  assert.equal(resolved.questions.length, 0);
+
+  const v1Reviews = approveAllPendingReviews({
+    reviewableItems: resolved.findings.filter(f => f.kind !== "Gap"),
+    itemReviews: reconcileItemReviews(resolved.findings, {}).itemReviews
+  }).itemReviews;
+  const v1 = approveBrief({
+    versions: [],
+    baselineId: null,
+    request: resolved.documents.request,
+    answers: [{ target: audQ.id, text: "Online retail customers." }],
+    result: resolved,
+    brief: resolved.brief,
+    checked: [],
+    itemReviews: v1Reviews,
+    approvalRecord: null
+  });
+  assert.equal(v1.ok, true);
+
+  const wishlist = resolved.findings.find(f => /wishlist/i.test(f.text));
+  const revReq = applyItemDecision({
+    itemReviews: v1.itemReviews,
+    finding: wishlist,
+    decision: "revision_requested",
+    feedback: "Allow sharing the wishlist.",
+    approvalRecord: v1.approvalRecord
+  });
+  assert.equal(revReq.ok, true);
+
+  const afterRev = replaceRequirementById(
+    resolved,
+    wishlist.id,
+    analyse({ request: "Add a shareable wishlist." })
+  );
+  assertValidEvidence(afterRev);
+  assert.equal(afterRev.score, 100, "Readiness must remain 100% after resolving revision");
+  assert.equal(afterRev.questions.length, 0, "Resolved audience question must not reopen");
+  assert.ok(afterRev.findings.some(f => f.status === "Confirmed" && /online retail customers/i.test(f.text)));
+  assert.equal(afterRev.checklist.filter(f => /wishlist/i.test(f.text)).length, 1);
+});
+
 // 50+ varied adversarial scenarios matrix
 const adversarialCases = [
   // Negation & retention (1-8)

@@ -227,6 +227,7 @@ export default function Workspace() {
   }
   async function run(next:Answer[], reply = false, overrideRequest?: string, keepTab = false) {
     if (active.current) return;
+    const dedupedAnswers = Array.from(new Map(next.map(a => [a.target, a])).values());
     const targetRequest = overrideRequest ?? request;
     if (targetRequest.trim().length < 3) { setError("Enter at least 3 characters to analyse a request."); sourceRef.current?.focus(); return; }
     active.current = true; setBusy(true); if (!reply) setFullBusy(true); setError(""); setNotice("");
@@ -236,7 +237,7 @@ export default function Workspace() {
     const controller = new AbortController();
     const timer = window.setTimeout(()=>controller.abort(),25000);
     try {
-      const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:targetRequest,answers:next}),signal:controller.signal,cache:"no-store"});
+      const response = await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:targetRequest,answers:dedupedAnswers}),signal:controller.signal,cache:"no-store"});
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Analysis failed. Try again.");
       const rawData:Analysis = payload;
@@ -257,7 +258,7 @@ export default function Workspace() {
       if (result && result.brief !== brief) setPrior(brief);
       if (!reply && (stale || overrideRequest !== undefined) && (!result || result.brief === brief)) setPrior("");
       if (overrideRequest !== undefined) setRequest(data.documents.request);
-      setResult(data); setAnswers(next); setBrief(data.brief); setFilter("All");
+      setResult(data); setAnswers(dedupedAnswers); setBrief(data.brief); setFilter("All");
       setChecked(previous=>reply ? previous.filter(id=>data.checklist.some(f=>f.id===id)) : []);
       const reconciled = reconcileItemReviews(data.findings, itemReviews);
       setItemReviews(reconciled.itemReviews);
@@ -319,8 +320,10 @@ export default function Workspace() {
         };
       }
       setRequest(updatedAnalysis.documents.request);
+      setAnswers([]);
       setResult(updatedAnalysis);
       setBrief(updatedAnalysis.brief);
+      setChecked(previous => previous.filter(id => updatedAnalysis.checklist.some(f => f.id === id)));
       setItemReviews(nextReviews);
       setApprovalRecord(null);
       setReviewStarted(true);

@@ -353,4 +353,54 @@ test.describe("BriefReady End-to-End & Accessibility Suite", () => {
     await expect(page.locator(".review-item", { has: page.locator("h3", { hasText: /Target audience/i }) })).toContainText(/Approved/i);
     await expect(page.locator(".review-item", { has: page.locator("h3", { hasText: /99-page website/i }) })).toContainText(/Re-approval required/i);
   });
+
+  test("P0 Clarification Deadlock Repro: missing audience -> 100% -> approve -> wishlist revision -> 100% & reapprove", async ({ page }) => {
+    await openWorkspace(page);
+    await analyseText(
+      page,
+      "Build a 5-page website. Add a wishlist. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA."
+    );
+
+    // Resolve audience gap
+    await clickTab(page, "Questions");
+    const audForm = page.locator("form.finding", { hasText: /Who will use the finished work/i }).first();
+    await audForm.locator("textarea").fill("Online retail customers.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      audForm.getByRole("button", { name: /Apply clarification/i }).click()
+    ]);
+    await expect(page.locator("#output")).toContainText(/All questions resolved/i);
+    await expect(page.locator("main")).toContainText("100%");
+
+    // Approve v1
+    await clickTab(page, "Client review");
+    await page.getByRole("button", { name: /Approve all pending/i }).click();
+    await page.getByRole("button", { name: /^Approve brief$/i }).click();
+    await expect(page.locator("#output")).toContainText(/Approved/i);
+
+    // Request and resolve wishlist revision
+    const wishlistItem = page.locator(".review-item", { has: page.locator("h3", { hasText: /wishlist/i }) }).first();
+    await wishlistItem.getByRole("button", { name: /Request revision/i }).click();
+    await wishlistItem.locator("textarea").fill("Make wishlist shareable.");
+    await wishlistItem.getByRole("button", { name: /Submit revision request/i }).click();
+
+    await wishlistItem.getByRole("button", { name: /Edit & resolve revision/i }).click();
+    await wishlistItem.locator("textarea").fill("Add a shareable wishlist.");
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/api/analyse") && r.status() === 200),
+      wishlistItem.getByRole("button", { name: /Reanalyse & return to Pending Review/i }).click()
+    ]);
+
+    // Readiness remains 100% and audience question does NOT reappear
+    await expect(page.locator("main")).toContainText("100%");
+    await clickTab(page, "Questions");
+    await expect(page.locator("#output")).toContainText(/All questions resolved/i);
+
+    // Approve revised wishlist item and re-approve brief cleanly
+    await clickTab(page, "Client review");
+    const updatedWishlist = page.locator(".review-item", { has: page.locator("h3", { hasText: /shareable wishlist/i }) }).first();
+    await updatedWishlist.getByRole("button", { name: /Approve item/i }).click();
+    await page.getByRole("button", { name: /^Approve brief$/i }).click();
+    await expect(page.locator(".feedback-toast", { hasText: /Approved and saved as Version 2/i })).toBeVisible();
+  });
 });
