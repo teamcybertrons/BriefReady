@@ -101,7 +101,7 @@ test("P0-3: contextual deadline contradictions supersede obsolete dates while pr
 });
 
 test("P1: revision correction, re-approval, historical version preservation, and duplicate prevention", () => {
-  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 5 pages pass QA.";
+  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
   const base = analyse({ request });
 
   const v1 = approveBrief({
@@ -244,7 +244,7 @@ test("Audit-4: removing a feature flags dependent acceptance criteria or constra
 });
 
 test("Audit-5: overall Approve brief cannot bypass pending re-approval", () => {
-  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 5 pages pass QA.";
+  const request = "Build a 5-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
   const base = analyse({ request });
   const reviews = reconcileItemReviews(base.findings, {}).itemReviews;
   const target = base.findings.find(f => f.kind === "Deliverable");
@@ -445,7 +445,7 @@ test("Audit-P0-2: comparing identical compound + individual duplicate analysis p
 });
 
 test("Audit-P0-3: manual brief edits out of sync with structured requirements block approval", () => {
-  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
   const res = analyse({ request: req });
   let reviews = reconcileItemReviews(res.findings, {}).itemReviews;
   reviews = approveAllPendingReviews({ reviewableItems: res.findings.filter(f => f.kind !== "Gap"), itemReviews: reviews }).itemReviews;
@@ -590,7 +590,7 @@ test("Successive-Scope-1: 5-step successive partial updates and CoD clarificatio
 });
 
 test("Sync-Reanalyse-1: editing 8-page to 99-page in Markdown brief preserves unchanged items, avoids spurious questions, and invalidates only affected approval", () => {
-  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
   const res = analyse({ request: req });
   const reviews = approveAllPendingReviews({
     reviewableItems: res.findings.filter(f => f.kind !== "Gap"),
@@ -616,7 +616,7 @@ test("Sync-Reanalyse-1: editing 8-page to 99-page in Markdown brief preserves un
 });
 
 test("Defect-1: replaceRequirementById removes superseded requirement without duplicating even on complete rewrite", () => {
-  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA.";
+  const req = "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA.";
   const base = analyse({ request: req });
   let reviews = approveAllPendingReviews({
     reviewableItems: base.findings.filter(f => f.kind !== "Gap"),

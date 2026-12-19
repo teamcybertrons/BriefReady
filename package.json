@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test tests/analysis.test.mjs tests/http.test.mjs tests/scope-versioning.test.mjs tests/review-workflow.test.mjs tests/round3-defects.test.mjs tests/demo-and-audit.test.mjs",
+    "test": "node --test tests/analysis.test.mjs tests/http.test.mjs tests/scope-versioning.test.mjs tests/review-workflow.test.mjs tests/round3-defects.test.mjs tests/demo-and-audit.test.mjs tests/adversarial-audit.test.mjs",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },

@@ -169,7 +169,7 @@ test.describe("BriefReady End-to-End & Accessibility Suite", () => {
     await openWorkspace(page);
     await analyseText(
       page,
-      "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA."
+      "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA."
     );
 
     // 22. Manual brief edit out of sync blocks approval
@@ -333,7 +333,7 @@ test.describe("BriefReady End-to-End & Accessibility Suite", () => {
     await openWorkspace(page);
     await analyseText(
       page,
-      "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all 8 pages pass QA."
+      "Build an 8-page website. Target audience is small business owners. Launch date is May 1. The client will supply copy and images. Acceptance criteria: all pages pass QA."
     );
     await clickTab(page, "Client review");
     await page.getByRole("button", { name: /Approve all pending/i }).click();

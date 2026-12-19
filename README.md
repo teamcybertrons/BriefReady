@@ -56,9 +56,10 @@ The server processes requests without an application database and returns `no-st
 
 ## Verification
 
-- `npm test` runs 6 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`): **90 / 90 passed**.
+- `npm test` runs 7 test files (`analysis.test.mjs`, `http.test.mjs`, `scope-versioning.test.mjs`, `review-workflow.test.mjs`, `round3-defects.test.mjs`, `demo-and-audit.test.mjs`, `adversarial-audit.test.mjs`): **148 / 148 passed** (including 50+ adversarial scenarios).
 - `node scripts/run-eval.mjs` evaluates an independent 32-message labelled dataset ([tests/eval-dataset.json](tests/eval-dataset.json)): **32 / 32 passed (100.0%)**.
-- `npm run test:e2e` runs Playwright Chromium end-to-end tests ([e2e/briefready.spec.ts](e2e/briefready.spec.ts)) with `@axe-core/playwright` accessibility checks and `pdfjs-dist` rendered-PDF text/pagination checks: **6 / 6 passed (13.9s)** covering all 24 requested browser scenarios plus the 5-step successive partial update and structured brief sync workflows.
+- `npm run test:e2e` runs Playwright Chromium end-to-end tests ([e2e/briefready.spec.ts](e2e/briefready.spec.ts)) with `@axe-core/playwright` accessibility checks and `pdfjs-dist` rendered-PDF text/pagination checks: **6 / 6 passed (19.1s)** covering all 24 requested browser scenarios plus the 5-step successive partial update and structured brief sync workflows.
+- CI workflow configured in [.github/workflows/ci.yml](.github/workflows/ci.yml) on Node.js 22.
 - `npm run typecheck` checks TypeScript types with zero errors.
 - `npm run build` creates the Next.js 16.5.1 production bundle cleanly.
 - **Notes / Remaining limitations**: Local environment ran Node `v26.13.1` (`package.json` declares `engines.node: "22.x"`). No ESLint `lint` script is configured in `package.json`. Persistence remains browser-local (`sessionStorage` + `localStorage`) with no remote database or shareable external client portal.
@@ -69,7 +70,7 @@ The server processes requests without an application database and returns `no-st
 | --- | --- | --- |
 | Product completeness | 25 | Full request → analysis → clarification → editable brief → checklist → Markdown/print PDF → versioning → client review workflow + guided 7-step interactive demo. |
 | Three promised improvements | 20 | Evidence-linked conflict/clarification engine, scope change & version tracking (`lib/versions.mjs`), and client review & approval workflow (`lib/review.mjs`). |
-| Reliability | 20 | 90/90 automated unit/integration tests, 32/32 (100%) independent eval dataset, 6/6 Playwright E2E + axe-core + PDF tests, targeted revision replacement, compound budget/deadline extraction, system-outcome classification, cumulative successive partial updates, structured brief sync, strict approval integrity & revision state machine. |
+| Reliability | 20 | 148/148 automated unit/integration/adversarial tests, 32/32 (100%) independent eval dataset, 6/6 Playwright E2E + axe-core + PDF tests, immutable origin evidence + offset validation, budget interval conflict detection, dependent quantity/payment detection, pronoun replacement & double-negation retention, CI workflow. |
 | Usability and real-world fit | 20 | Responsive layout, `Escape` and `aria-current="step"` support in demo modal, `Next:` workflow guidance, reduced-motion respect, print CSS, local sound toggle, honest local-only disclosure. |
 | Documentation and roadmap | 15 | Updated `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/CREDITS.md`, `THIRD_PARTY_NOTICES.md`, known limitations, and prioritized roadmap. |
 
